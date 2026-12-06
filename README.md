@@ -7,7 +7,7 @@ Available in **English** and **Spanish**: it follows the language of your game.
 ## Installation
 
 1. Close the game.
-2. Unzip `GuildEconomy-x.y.z-forever.zip` into `World of Warcraft\_forever_\Interface\AddOns\`, so you get `AddOns\GuildEconomy\GuildEconomy.toc`.
+2. Unzip `GuildEconomy-vX.Y.Z-forever.zip` (or install it with WowUp, CurseForge or Wago) into `World of Warcraft\_forever_\Interface\AddOns\`, so you get `AddOns\GuildEconomy\GuildEconomy.toc`.
 3. Start the game and make sure **Guild Economy** is enabled in the AddOns list on the character screen.
 4. Open the Guild window (J) and click the gold coin tab on the right, or type `/ge`.
 
@@ -62,6 +62,9 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.4.2**
+- Now also published on CurseForge and Wago.
 
 **0.4.1**
 - Recipe details in the style of the profession window: big recipe icon with its quality border, and reagents in slots with what you have / what is needed over the icon and where they are sold.
