@@ -1,0 +1,32 @@
+## Interface: 16001
+## Title: |cff4ddbd1Guild Economy|r
+## Notes: Guild professions, crafting orders, cooldowns and guild bank statistics, in a tab of the Guild window.
+## Author: Zirthx
+## Version: 0.3.2
+## X-License: MIT
+## IconTexture: Interface\Icons\INV_Misc_Note_02
+## SavedVariables: GuildEconomyDB
+## AddonCompartmentFunc: GuildEconomy_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: GuildEconomy_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: GuildEconomy_OnAddonCompartmentLeave
+
+Core\Init.lua
+Core\Roster.lua
+Core\Comm.lua
+Core\Widgets.lua
+Core\Options.lua
+
+Prof\Data.lua
+Prof\Sync.lua
+Prof\Orders.lua
+Prof\Cooldowns.lua
+Prof\Vendors.lua
+Prof\Market.lua
+Prof\Trade.lua
+Prof\UI.lua
+
+Bank\Data.lua
+Bank\Sync.lua
+Bank\UI.lua
+
+Slash.lua
