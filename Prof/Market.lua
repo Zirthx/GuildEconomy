@@ -196,8 +196,13 @@ local function RefreshAH()
 			rows[#rows + 1] = { item = item, missing = e.need - have, need = e.need, have = have, orders = e.orders }
 		end
 	end
+	-- only shown when there is something to buy for an active order
+	if #rows == 0 then
+		ahPanel:Hide()
+		return
+	end
 	table.sort(rows, function(a, b) return P.ItemName(a.item) < P.ItemName(b.item) end)
-	ahPanel.list:Fill(rows, L["You are not missing any materials for your orders.\n\nCustomer: check 'I provide the materials' when ordering.\nCrafter: accept orders without the customer's materials."])
+	ahPanel.list:Fill(rows)
 	ahPanel:Show()
 end
 
@@ -298,7 +303,13 @@ local function RefreshMail()
 	if not (mailPanel and MailFrame and MailFrame:IsShown()) then
 		return
 	end
-	mailPanel.list:Fill(P.Handoffs(), L["Nothing to send.\n\nThe materials of your orders (if you provide them) and what you crafted for others appear here."])
+	-- only shown when there is something to send for an active order
+	local list = P.Handoffs()
+	if #list == 0 then
+		mailPanel:Hide()
+		return
+	end
+	mailPanel.list:Fill(list)
 	mailPanel:Show()
 end
 

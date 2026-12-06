@@ -63,6 +63,9 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
+**0.4.4**
+- The order panels next to the auction house and the mailbox only appear when there is something to do: materials you are missing for your orders, or something to send.
+
 **0.4.3**
 - Lighter: almost no work in combat (crafting cooldowns are only checked when you cast one of those recipes), the guild roster is only re-read when something changes, and bank history sync compares only nearby dates.
 
@@ -84,3 +87,5 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 ## License
 
 MIT. Copyright (c) 2026 Zirthx. See [LICENSE](LICENSE).
+
+Guild Economy is a fan-made add-on, free of charge, and is not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft, WoW and Blizzard Entertainment are trademarks or registered trademarks of Blizzard Entertainment, Inc.

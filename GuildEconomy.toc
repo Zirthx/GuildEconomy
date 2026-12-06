@@ -4,7 +4,7 @@
 ## Notes-esES: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en una pestaña de la ventana de hermandad.
 ## Notes-esMX: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en una pestaña de la ventana de hermandad.
 ## Author: Zirthx
-## Version: 0.4.3
+## Version: 0.4.4
 ## X-License: MIT
 ## X-Curse-Project-ID: 1854916
 ## X-Wago-ID: b6XyWbKp
