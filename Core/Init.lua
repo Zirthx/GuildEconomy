@@ -60,6 +60,18 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
 	end
 end)
 
+-- Event of one unit only (e.g. "player"): the game doesn't call it for anyone else
+function G.OnUnit(event, unit, fn)
+	local f = CreateFrame("Frame")
+	f:RegisterUnitEvent(event, unit)
+	f:SetScript("OnEvent", function(_, _, ...)
+		local good, err = pcall(fn, ...)
+		if not good then
+			geterrorhandler()(err)
+		end
+	end)
+end
+
 ----------------------------------------------------------------------------------------------------
 -- Avisos entre modulos
 ----------------------------------------------------------------------------------------------------

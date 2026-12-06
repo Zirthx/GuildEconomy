@@ -63,6 +63,9 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
+**0.4.3**
+- Lighter: almost no work in combat (crafting cooldowns are only checked when you cast one of those recipes), the guild roster is only re-read when something changes, and bank history sync compares only nearby dates.
+
 **0.4.2**
 - Now also published on CurseForge and Wago.
 

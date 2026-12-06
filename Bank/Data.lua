@@ -92,12 +92,24 @@ end
 
 -- Anade a list los registros de recs que no esten ya. Devuelve los anadidos.
 function B.Merge(list, recs, kind)
+	if #recs == 0 then
+		return {}
+	end
 	local sig = kind == "money" and MoneySig or ItemSig
+	-- only saved records near the new ones can be the same: the rest of the history is skipped
+	-- without building its signatures (it may hold many thousands)
+	local lo, hi = math.huge, -math.huge
+	for _, r in ipairs(recs) do
+		lo, hi = math.min(lo, r.t), math.max(hi, r.t)
+	end
+	lo, hi = lo - 3 * 86400, hi + 3 * 86400
 	local bySig = {}
 	for i, r in ipairs(list) do
-		local s = sig(r)
-		bySig[s] = bySig[s] or {}
-		table.insert(bySig[s], i)
+		if r.t >= lo and r.t <= hi then
+			local s = sig(r)
+			bySig[s] = bySig[s] or {}
+			table.insert(bySig[s], i)
+		end
 	end
 	-- grupos de movimientos identicos en la misma hora (puede haber varios iguales)
 	local groups, orderKeys = {}, {}

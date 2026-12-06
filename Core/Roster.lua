@@ -78,50 +78,70 @@ function G.RankOf(key)
 	return r and r.rank
 end
 
-local wasOnline = {}
+-- The game sends GUILD_ROSTER_UPDATE often (every minute, and whenever any addon asks for the
+-- roster). The saved entries are updated in place and the rest of the addon is only told when
+-- something it shows has changed: who is online, rank, class, members joining or leaving.
+local seen, cameOnline = {}, {}
 
 local function Scan()
 	local n = GetNumGuildMembers()
 	if not n or n == 0 then
 		return
 	end
-	local roster, byGuid = {}, {}
+	local roster, byGuid = G.roster, G.byGuid
+	local first = next(roster) == nil
+	local changed = false
 	for i = 1, n do
 		local name, rankName, rankIndex, _, _, _, _, _, online, _, cls, _, _, _, _, _, guid = GetGuildRosterInfo(i)
 		if ok(name) and name then
 			local key = G.Key(name)
-			roster[key] = {
-				online = (ok(online) and online) and true or false,
-				class = ok(cls) and cls or nil,
-				rank = ok(rankIndex) and rankIndex or nil,
-				rankName = ok(rankName) and rankName or nil,
-				guid = ok(guid) and guid or nil,
-			}
-			if ok(guid) and guid then
+			online = (ok(online) and online) and true or false
+			cls = ok(cls) and cls or nil
+			rankIndex = ok(rankIndex) and rankIndex or nil
+			rankName = ok(rankName) and rankName or nil
+			guid = ok(guid) and guid or nil
+			local r = roster[key]
+			if not r then
+				r = {}
+				roster[key] = r
+				changed = true
+			elseif online and not r.online and not first and not G.IsMe(key) then
+				cameOnline[#cameOnline + 1] = key -- for the order alerts
+			end
+			if r.online ~= online or r.class ~= cls or r.rank ~= rankIndex or r.rankName ~= rankName or r.guid ~= guid then
+				r.online, r.class, r.rank, r.rankName, r.guid = online, cls, rankIndex, rankName, guid
+				changed = true
+			end
+			if guid then
 				byGuid[guid] = key
 			end
+			seen[key] = true
 		end
 	end
-	G.roster, G.byGuid = roster, byGuid
+	-- members who left the guild
+	for key, r in pairs(roster) do
+		if not seen[key] then
+			if r.guid and byGuid[r.guid] == key then
+				byGuid[r.guid] = nil
+			end
+			roster[key] = nil
+			changed = true
+		end
+	end
+	wipe(seen)
 	G.Me()
 
-	-- quien acaba de conectarse (para los avisos de pedidos)
-	local first = next(wasOnline) == nil
-	for key, r in pairs(roster) do
-		if r.online and not wasOnline[key] and not first and not G.IsMe(key) then
-			G.Notify("MemberOnline", key)
-		end
+	for i = 1, #cameOnline do
+		G.Notify("MemberOnline", cameOnline[i])
 	end
-	wasOnline = {}
-	for key, r in pairs(roster) do
-		if r.online then
-			wasOnline[key] = true
-		end
+	wipe(cameOnline)
+	if changed then
+		G.Notify("RosterChanged")
 	end
-	G.Notify("RosterChanged")
 end
 
-G.On("GUILD_ROSTER_UPDATE", Scan)
+-- several updates in a row (other addons asking for the roster) are read once
+G.On("GUILD_ROSTER_UPDATE", G.Debounce(0.5, Scan))
 
 G.On("PLAYER_LOGIN", function()
 	if C_GuildInfo and C_GuildInfo.GuildRoster then

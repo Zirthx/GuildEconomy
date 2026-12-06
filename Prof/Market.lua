@@ -373,5 +373,10 @@ local refreshPanels = G.Debounce(0.5, function()
 	RefreshAH()
 	RefreshMail()
 end)
-G.On("BAG_UPDATE_DELAYED", refreshPanels)
+-- bags change all the time (loot...): only matters with the auction house or the mailbox open
+G.On("BAG_UPDATE_DELAYED", function()
+	if (ahPanel and AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (mailPanel and MailFrame and MailFrame:IsShown()) then
+		refreshPanels()
+	end
+end)
 G.Listen("OrdersChanged", refreshPanels)

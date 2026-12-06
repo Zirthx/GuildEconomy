@@ -646,8 +646,12 @@ function P.CraftersOfRecipe(rid)
 end
 
 function P.CraftersOfItem(item)
+	local byItem = Index().byItem[item]
+	if not byItem then
+		return {} -- most items: nobody crafts them
+	end
 	local out = {}
-	for k in pairs(Index().byItem[item] or {}) do
+	for k in pairs(byItem) do
 		out[#out + 1] = k
 	end
 	return P.SortCrafters(out)
@@ -658,7 +662,8 @@ local outputQueue, outputRunning = {}, false
 local function PumpOutputs()
 	local db = P.DB()
 	local n = 0
-	while #outputQueue > 0 and n < 60 do
+	-- a few per frame, so reading a long list (first sync) never causes a hitch
+	while #outputQueue > 0 and n < 20 do
 		local rid = table.remove(outputQueue)
 		if db.out[rid] == nil then
 			P.RecipeOutput(rid)

@@ -100,13 +100,37 @@ local function Discover()
 	end
 end
 
+-- My recipes with a cooldown: [spell] = true. Rebuilt when my professions change.
+local mySpells
+local function MyCooldownSpells()
+	if not mySpells then
+		mySpells = {}
+		local db = P.DB()
+		for rid in pairs(MyRecipes()) do
+			if KNOWN[rid] or (db and db.cdRecipes[rid]) then
+				mySpells[rid] = true
+			end
+		end
+	end
+	return mySpells
+end
+
+local function HasCooldownItem()
+	for item in pairs(ITEMS) do
+		if (C_Item.GetItemCount(item) or 0) > 0 then
+			return true
+		end
+	end
+	return false
+end
+
 -- { [id] = listoA } de este personaje
 local function ReadMine()
 	local me = P.MyMember()
 	if not me then
 		return nil
 	end
-	local db, now = P.DB(), G.Now()
+	local now = G.Now()
 	local prev = me.cds or {}
 	local out = {}
 	local function Put(id, left)
@@ -120,10 +144,8 @@ local function ReadMine()
 			out[id] = (last and last > now + 60) and last or 0
 		end
 	end
-	for rid in pairs(MyRecipes()) do
-		if KNOWN[rid] or db.cdRecipes[rid] then
-			Put(rid, SpellRemaining(rid))
-		end
+	for rid in pairs(MyCooldownSpells()) do
+		Put(rid, SpellRemaining(rid))
 	end
 	for item, req in pairs(ITEMS) do
 		local p = me.profs[req.skill]
@@ -157,11 +179,14 @@ local function Share(force)
 		len = len + #p + 1
 	end
 	local text = table.concat(msg, ",")
-	if #msg > 0 and (force or text ~= lastMsg) then
-		lastMsg = text
+	local changed = text ~= lastMsg
+	if #msg > 0 and (force or changed) then
 		P.Send("NORMAL", "CD", text)
 	end
-	G.Notify("CooldownsChanged")
+	lastMsg = text
+	if changed then
+		G.Notify("CooldownsChanged")
+	end
 end
 
 local shareSoon = G.Debounce(3, function() Share(false) end)
@@ -330,7 +355,11 @@ end
 
 G.Listen("TradeSkillScanned", function()
 	Discover()
+	mySpells = nil
 	shareSoon()
+end)
+G.Listen("MyProfsChanged", function()
+	mySpells = nil
 end)
 G.Listen("ProfStarted", function()
 	C_Timer.After(8, function() Share(true) end)
@@ -341,13 +370,16 @@ G.Listen("HelloSent", function(want)
 	end
 end)
 G.Listen("CooldownsChanged", Refresh)
-G.On("SPELL_UPDATE_COOLDOWN", function()
-	if P.started then
+-- Only my own casts, and only those of my recipes with a cooldown: every other spell (and all
+-- of combat) costs nothing
+G.OnUnit("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, _, spell)
+	if P.started and spell and MyCooldownSpells()[spell] then
 		shareSoon()
 	end
 end)
+-- item cooldowns (salt shaker): only if I carry one, and never in combat
 G.On("BAG_UPDATE_COOLDOWN", function()
-	if P.started then
+	if P.started and not InCombatLockdown() and HasCooldownItem() then
 		shareSoon()
 	end
 end)
