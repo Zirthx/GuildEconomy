@@ -6,6 +6,7 @@
 -- lo fabricado, el pedido se marca como hecho.
 
 local _, G = ...
+local L = G.L
 local P, W = G.Prof, G.W
 
 local format = string.format
@@ -42,14 +43,14 @@ local function Give(h)
 		slots = slots + math.ceil(e[2] / math.max(1, stack))
 	end
 	if slots > SLOTS then
-		G.Print("Trade only has 6 slots: do a second trade for the rest.")
+		G.Print(L["Trade only has 6 slots: do a second trade for the rest."])
 	end
 	P.PlaceItems(h.items, tradeTarget, function(okay, msg)
 		if okay then
 			if h.kind == "deliver" then
 				given[h.order.id] = h.order
 			end
-			G.Print(format("Trade ready with %s: check it and press Trade.", P.Colored(h.to)))
+			G.Print(format(L["Trade ready with %s: check it and press Trade."], P.Colored(h.to)))
 		else
 			G.Print(G.RED .. msg .. "|r")
 		end
@@ -61,9 +62,9 @@ local function InitRow(b, h)
 	W.HideRowButtons(b)
 	b.icon:SetTexture(P.RecipeIcon(h.order.rid))
 	b.text:SetText(P.OrderLabel(h.order) .. "\n" .. G.GREY
-		.. (h.kind == "deliver" and "Deliver the crafted items" or "Give the materials") .. "|r")
+		.. (h.kind == "deliver" and L["Deliver the crafted items"] or L["Give the materials"]) .. "|r")
 	b.sub:SetText("")
-	local btn = W.RowButton(b, "give", "Give", 60)
+	local btn = W.RowButton(b, "give", L["Give"], 60)
 	btn:SetPoint("BOTTOMRIGHT", -4, 3)
 	btn:SetScript("OnClick", function() Give(h) end)
 	b:SetScript("OnClick", nil)
@@ -71,8 +72,8 @@ local function InitRow(b, h)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(P.OrderLabel(h.order))
 		GameTooltip:AddLine(h.kind == "deliver"
-			and "Give: puts the crafted items in the trade. When it completes, the order is marked as done."
-			or "Give: puts the order's materials in the trade. You accept it.", 1, 1, 1, true)
+			and L["Give: puts the crafted items in the trade. When it completes, the order is marked as done."]
+			or L["Give: puts the order's materials in the trade. You accept it."], 1, 1, 1, true)
 		GameTooltip:AddLine(" ")
 		for _, e in ipairs(h.items) do
 			local have = P.BagCount(e[1])
@@ -103,7 +104,7 @@ G.On("TRADE_SHOW", function()
 		return
 	end
 	if not panel then
-		panel = W.SidePanel(TradeFrame, "Orders", 280)
+		panel = W.SidePanel(TradeFrame, L["Orders"], 280)
 		panel:SetHeight(220)
 		panel.initRow = InitRow
 	end
@@ -125,7 +126,7 @@ G.On("UI_INFO_MESSAGE", function(_, msg)
 	for _, o in pairs(given) do
 		if P.OrderActive(o) then
 			P.SetOrderStatus(o, "d")
-			G.Print(format("Order delivered to %s and marked as done.", P.Colored(o.customer)))
+			G.Print(format(L["Order delivered to %s and marked as done."], P.Colored(o.customer)))
 		end
 	end
 	given = {}

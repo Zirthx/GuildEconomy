@@ -14,19 +14,20 @@
 --     balance, balanceT, mains = { [alter] = principal } }
 
 local _, G = ...
+local L = G.L
 local B = G.Bank
 
 local floor, format = math.floor, string.format
 
 B.MONEY_KINDS = {
-	deposit = "deposited",
-	withdraw = "withdrew",
-	repair = "repaired for",
-	withdrawForTab = "withdrew for a tab",
-	buyTab = "bought a tab for",
-	depositSummary = "guild income",
+	deposit = L["deposited"],
+	withdraw = L["withdrew"],
+	repair = L["repaired for"],
+	withdrawForTab = L["withdrew for a tab"],
+	buyTab = L["bought a tab for"],
+	depositSummary = L["guild income"],
 }
-B.ITEM_KINDS = { deposit = "deposited", withdraw = "withdrew", move = "moved" }
+B.ITEM_KINDS = { deposit = L["deposited"], withdraw = L["withdrew"], move = L["moved"] }
 
 function B.Guild(create)
 	local name = G.GuildName()

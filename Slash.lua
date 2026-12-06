@@ -5,12 +5,13 @@
 -- Cada comando existe de dos formas equivalentes: /georders y /ge orders.
 
 local _, G = ...
+local L = G.L
 local P, B = G.Prof, G.Bank
 
 local COMMANDS -- se rellena abajo
 
 local function Help()
-	G.Print("v" .. G.VERSION .. " · commands:")
+	G.Print("v" .. G.VERSION .. L[" · commands:"])
 	for _, c in ipairs(COMMANDS) do
 		print(format("%s/ge%s|r  -  %s", G.ACCENT, c.name, c.help))
 	end
@@ -31,51 +32,51 @@ local function Status()
 		end
 	end
 	local bank = B.Guild(false)
-	G.Print(format("v%s · guild: %s · character: %s", G.VERSION, G.GuildName() or "none", G.Me() or "?"))
-	print(format("  Professions: %d members with data, %d with Guild Economy · %d active orders", members, withAddon, orders))
-	print(format("  Bank: %s records saved", bank and G.Thousands(B.Count(bank)) or "0"))
+	G.Print(format(L["v%s · guild: %s · character: %s"], G.VERSION, G.GuildName() or L["none"], G.Me() or "?"))
+	print(format(L["  Professions: %d members with data, %d with Guild Economy · %d active orders"], members, withAddon, orders))
+	print(format(L["  Bank: %s records saved"], bank and G.Thousands(B.Count(bank)) or "0"))
 	local from = B.ReceivedBy and B.ReceivedBy() or {}
 	if #from > 0 then
 		local parts = {}
 		for i = 1, math.min(#from, 8) do
 			parts[i] = format("%s (%s)", from[i][1], G.Thousands(from[i][2]))
 		end
-		print("  Bank records received from: " .. table.concat(parts, ", ") .. (#from > 8 and ", ..." or ""))
+		print(L["  Bank records received from: "] .. table.concat(parts, ", ") .. (#from > 8 and ", ..." or ""))
 	end
-	print(format("  Messages: %d sent, %d received, %d queued%s", G.commStats.sent, G.commStats.received,
-		G.QueuedCount(), G.MessagingLocked() and " (on hold: combat or encounter)" or ""))
+	print(format(L["  Messages: %d sent, %d received, %d queued%s"], G.commStats.sent, G.commStats.received,
+		G.QueuedCount(), G.MessagingLocked() and L[" (on hold: combat or encounter)"] or ""))
 end
 
 COMMANDS = {
-	{ name = "", help = "opens or closes Guild Economy", run = function() P.UI.Toggle() end },
-	{ name = "large", help = "opens Guild Economy in a large window", run = function() P.UI.OpenLarge() end },
-	{ name = "profs", help = "Professions page", run = function() P.UI.Toggle("profs") end },
-	{ name = "orders", help = "Orders page", run = function() P.UI.Toggle("orders") end },
-	{ name = "cd", help = "Cooldowns page", run = function() P.UI.Toggle("cds") end },
-	{ name = "bank", help = "Bank page", run = function() P.UI.Toggle("bank") end },
-	{ name = "bankread", help = "reads the bank logs (with the bank open)", run = function()
+	{ name = "", help = L["opens or closes Guild Economy"], run = function() P.UI.Toggle() end },
+	{ name = "large", help = L["opens Guild Economy in a large window"], run = function() P.UI.OpenLarge() end },
+	{ name = "profs", help = L["Professions page"], run = function() P.UI.Toggle("profs") end },
+	{ name = "orders", help = L["Orders page"], run = function() P.UI.Toggle("orders") end },
+	{ name = "cd", help = L["Cooldowns page"], run = function() P.UI.Toggle("cds") end },
+	{ name = "bank", help = L["Bank page"], run = function() P.UI.Toggle("bank") end },
+	{ name = "bankread", help = L["reads the bank logs (with the bank open)"], run = function()
 		if not B.QueryLogs() then
-			G.Print("Open the guild bank to read its logs.")
+			G.Print(L["Open the guild bank to read its logs."])
 		end
 	end },
-	{ name = "banksync", help = "compares the bank history with the guild", run = function()
-		G.Print(B.SendDigest(true) and "Comparing the bank history with the guild..."
-			or "Enable 'Share bank history' in the options.")
+	{ name = "banksync", help = L["compares the bank history with the guild"], run = function()
+		G.Print(B.SendDigest(true) and L["Comparing the bank history with the guild..."]
+			or L["Enable 'Share bank history' in the options."])
 	end },
-	{ name = "bankreset", help = "deletes the saved bank history of this guild", run = function()
+	{ name = "bankreset", help = L["deletes the saved bank history of this guild"], run = function()
 		B.Reset()
-		G.Print("Bank history of this guild deleted.")
+		G.Print(L["Bank history of this guild deleted."])
 	end },
-	{ name = "sync", help = "asks the guild for its data again", run = function()
-		G.Print(P.SyncNow() and "Requesting data from the guild..." or "Your guild is not known yet.")
+	{ name = "sync", help = L["asks the guild for its data again"], run = function()
+		G.Print(P.SyncNow() and L["Requesting data from the guild..."] or L["Your guild is not known yet."])
 	end },
-	{ name = "status", help = "data and messages", run = Status },
+	{ name = "status", help = L["data and messages"], run = Status },
 	{ name = "options", help = "options", run = function() G.OpenOptions() end },
-	{ name = "debug", help = "toggles debug messages", run = function()
+	{ name = "debug", help = L["toggles debug messages"], run = function()
 		G.debug = not G.debug
-		G.Print("Debug " .. (G.debug and "on" or "off") .. ".")
+		G.Print(L["Debug "] .. (G.debug and L["on"] or L["off"]) .. ".")
 	end },
-	{ name = "help", help = "this list", run = Help },
+	{ name = "help", help = L["this list"], run = Help },
 }
 
 local byName = {}
@@ -112,9 +113,9 @@ function GuildEconomy_OnAddonCompartmentEnter(_, frame)
 	GameTooltip:AddLine(G.ACCENT .. "Guild Economy|r")
 	local n = P.OrdersForMeCount and P.OrdersForMeCount() or 0
 	if n > 0 then
-		GameTooltip:AddLine(format("%d orders waiting for your answer", n), 1, 0.4, 0.4)
+		GameTooltip:AddLine(format(L["%d orders waiting for your answer"], n), 1, 0.4, 0.4)
 	end
-	GameTooltip:AddLine("Click: open. Right-click: options.", 0, 1, 0)
+	GameTooltip:AddLine(L["Click: open. Right-click: options."], 0, 1, 0)
 	GameTooltip:Show()
 end
 

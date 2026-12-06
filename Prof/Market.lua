@@ -7,6 +7,7 @@
 -- Tambien el colocador de objetos que usan el correo y el comercio.
 
 local _, G = ...
+local L = G.L
 local P, W = G.Prof, G.W
 
 local format, floor = string.format, math.floor
@@ -101,15 +102,15 @@ end
 
 function P.PlaceItems(items, target, done)
 	if busy then
-		return done(false, "Items are already being placed, wait a moment.")
+		return done(false, L["Items are already being placed, wait a moment."])
 	end
 	if InCombatLockdown() then
-		return done(false, "Not possible in combat.")
+		return done(false, L["Not possible in combat."])
 	end
 	local queue = {}
 	for _, e in ipairs(items) do
 		if P.BagCount(e[1]) < e[2] then
-			return done(false, format("You are missing %s in your bags (%d / %d).", P.ItemName(e[1]), P.BagCount(e[1]), e[2]))
+			return done(false, format(L["You are missing %s in your bags (%d / %d)."], P.ItemName(e[1]), P.BagCount(e[1]), e[2]))
 		end
 		queue[#queue + 1] = { item = e[1], left = e[2] }
 	end
@@ -123,7 +124,7 @@ function P.PlaceItems(items, target, done)
 	local Step
 	Step = function()
 		if not target.alive() then
-			return Finish(false, "The window was closed.")
+			return Finish(false, L["The window was closed."])
 		end
 		local e = queue[1]
 		if not e then
@@ -131,14 +132,14 @@ function P.PlaceItems(items, target, done)
 		end
 		local slotIdx = target.free()
 		if not slotIdx then
-			return Finish(false, "No free slots left: send this and press the button again for the rest.")
+			return Finish(false, L["No free slots left: send this and press the button again for the rest."])
 		end
 		local bag, slot, count = FindStack(e.item)
 		if not bag then
 			-- los montones pueden estar bloqueados un instante tras la accion anterior
 			e.waits = (e.waits or 0) + 1
 			if e.waits > 10 then
-				return Finish(false, "Can't find " .. P.ItemName(e.item) .. " in your bags.")
+				return Finish(false, L["Can't find "] .. P.ItemName(e.item) .. L[" in your bags."])
 			end
 			return C_Timer.After(0.3, Step)
 		end
@@ -151,7 +152,7 @@ function P.PlaceItems(items, target, done)
 		end
 		C_Timer.After(0.15, function()
 			if not CursorHasItem() then
-				return Finish(false, "The game did not pick up the item in time: press the button again.")
+				return Finish(false, L["The game did not pick up the item in time: press the button again."])
 			end
 			target.put(slotIdx)
 			e.left = e.left - take
@@ -196,7 +197,7 @@ local function RefreshAH()
 		end
 	end
 	table.sort(rows, function(a, b) return P.ItemName(a.item) < P.ItemName(b.item) end)
-	ahPanel.list:Fill(rows, "You are not missing any materials for your orders.\n\nCustomer: check 'I provide the materials' when ordering.\nCrafter: accept orders without the customer's materials.")
+	ahPanel.list:Fill(rows, L["You are not missing any materials for your orders.\n\nCustomer: check 'I provide the materials' when ordering.\nCrafter: accept orders without the customer's materials."])
 	ahPanel:Show()
 end
 
@@ -206,8 +207,8 @@ local function InitAHRow(b, e)
 	b.icon:SetTexture(C_Item.GetItemIconByID(e.item) or 134400)
 	b.text:SetText(P.QualityHex(e.item) .. P.ItemName(e.item) .. "|r")
 	local vendor = P.VendorInfo(e.item)
-	b.sub:SetText(format("%sMissing %d|r%s", G.RED, e.missing, vendor and (G.GREY .. "\nvendor|r") or ""))
-	local btn = W.RowButton(b, "buy", "Search", 60)
+	b.sub:SetText(format(L["%sMissing %d|r%s"], G.RED, e.missing, vendor and (G.GREY .. L["\nvendor|r"]) or ""))
+	local btn = W.RowButton(b, "buy", L["Search"], 60)
 	btn:SetPoint("RIGHT", b.sub, "LEFT", -6, 0)
 	btn:SetScript("OnClick", function() SearchAH(e.item) end)
 	b.text:SetPoint("RIGHT", btn, "LEFT", -4, 0)
@@ -217,14 +218,14 @@ local function InitAHRow(b, e)
 		G.skipTooltip = false
 		GameTooltip:SetItemByID(e.item)
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddDoubleLine("You have (bags + bank)", e.have .. " / " .. e.need, 1, 0.82, 0, 1, 1, 1)
-		GameTooltip:AddLine("For your orders:", 1, 0.82, 0)
+		GameTooltip:AddDoubleLine(L["You have (bags + bank)"], e.have .. " / " .. e.need, 1, 0.82, 0, 1, 1, 1)
+		GameTooltip:AddLine(L["For your orders:"], 1, 0.82, 0)
 		for _, o in ipairs(e.orders) do
 			GameTooltip:AddLine("  " .. P.OrderLabel(o))
 		end
 		if vendor then
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine("Sold by vendors: usually much cheaper than at the auction house.", 1, 0.6, 0.2, true)
+			GameTooltip:AddLine(L["Sold by vendors: usually much cheaper than at the auction house."], 1, 0.6, 0.2, true)
 		end
 		GameTooltip:Show()
 	end)
@@ -239,7 +240,7 @@ G.On("AUCTION_HOUSE_SHOW", function()
 			return
 		end
 		if not ahPanel then
-			ahPanel = W.SidePanel(AuctionHouseFrame, "For your orders", 290)
+			ahPanel = W.SidePanel(AuctionHouseFrame, L["For your orders"], 290)
 			ahPanel.initRow = InitAHRow
 		end
 		RefreshAH()
@@ -281,12 +282,12 @@ local function PrepareMail(h)
 		pcall(SendMailFrame_Reset)
 	end
 	SendMailNameEditBox:SetText(h.to)
-	SendMailSubjectEditBox:SetText(format(h.kind == "deliver" and "Order: %s" or "Materials: %s",
+	SendMailSubjectEditBox:SetText(format(h.kind == "deliver" and L["Order: %s"] or L["Materials: %s"],
 		P.RecipeName(h.order.rid) .. ((h.order.qty or 1) > 1 and (" x" .. h.order.qty) or "")))
 	P.PlaceItems(h.items, mailTarget, function(okay, msg)
 		if okay then
 			pendingDelivery = h.kind == "deliver" and h.order or nil
-			G.Print(format("Mail ready for %s: check it and press Send.", P.Colored(h.to)))
+			G.Print(format(L["Mail ready for %s: check it and press Send."], P.Colored(h.to)))
 		else
 			G.Print(G.RED .. msg .. "|r")
 		end
@@ -297,7 +298,7 @@ local function RefreshMail()
 	if not (mailPanel and MailFrame and MailFrame:IsShown()) then
 		return
 	end
-	mailPanel.list:Fill(P.Handoffs(), "Nothing to send.\n\nThe materials of your orders (if you provide them) and what you crafted for others appear here.")
+	mailPanel.list:Fill(P.Handoffs(), L["Nothing to send.\n\nThe materials of your orders (if you provide them) and what you crafted for others appear here."])
 	mailPanel:Show()
 end
 
@@ -305,7 +306,7 @@ local function InitMailRow(b, h)
 	W.Row(b, 26)
 	W.HideRowButtons(b)
 	b.icon:SetTexture(P.RecipeIcon(h.order.rid))
-	local verb = h.kind == "deliver" and "Deliver to " or "Materials to "
+	local verb = h.kind == "deliver" and L["Deliver to "] or L["Materials to "]
 	b.text:SetText(P.OrderLabel(h.order) .. "\n" .. G.GREY .. verb .. "|r" .. P.Colored(h.to))
 	local missing = false
 	for _, e in ipairs(h.items) do
@@ -313,8 +314,8 @@ local function InitMailRow(b, h)
 			missing = true
 		end
 	end
-	b.sub:SetText(missing and (G.RED .. "incomplete|r") or "")
-	local btn = W.RowButton(b, "prep", "Prepare", 70)
+	b.sub:SetText(missing and (G.RED .. L["incomplete|r"]) or "")
+	local btn = W.RowButton(b, "prep", L["Prepare"], 70)
 	btn:SetPoint("BOTTOMRIGHT", -4, 3)
 	btn:SetScript("OnClick", function() PrepareMail(h) end)
 	b:SetScript("OnClick", nil)
@@ -322,8 +323,8 @@ local function InitMailRow(b, h)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(P.OrderLabel(h.order))
 		GameTooltip:AddLine(h.kind == "deliver"
-			and "Prepare: fills in the mail to the customer with the crafted items. When sent, the order is marked as done."
-			or "Prepare: fills in the mail to the crafter with the materials from your bags. You send it.", 1, 1, 1, true)
+			and L["Prepare: fills in the mail to the customer with the crafted items. When sent, the order is marked as done."]
+			or L["Prepare: fills in the mail to the crafter with the materials from your bags. You send it."], 1, 1, 1, true)
 		GameTooltip:AddLine(" ")
 		for _, e in ipairs(h.items) do
 			local have = P.BagCount(e[1])
@@ -343,7 +344,7 @@ G.On("MAIL_SHOW", function()
 			return
 		end
 		if not mailPanel then
-			mailPanel = W.SidePanel(MailFrame, "Orders", 290)
+			mailPanel = W.SidePanel(MailFrame, L["Orders"], 290)
 			mailPanel.initRow = InitMailRow
 		end
 		RefreshMail()
@@ -360,7 +361,7 @@ G.On("MAIL_SEND_SUCCESS", function()
 		local o = pendingDelivery
 		pendingDelivery = nil
 		P.SetOrderStatus(o, "d")
-		G.Print(format("Order delivered to %s and marked as done.", P.Colored(o.customer)))
+		G.Print(format(L["Order delivered to %s and marked as done."], P.Colored(o.customer)))
 	end
 	C_Timer.After(0.5, RefreshMail)
 end)

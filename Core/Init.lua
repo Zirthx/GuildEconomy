@@ -4,6 +4,7 @@
 -- Nucleo: espacio de nombres, eventos, avisos entre modulos, formato y datos guardados.
 
 local ADDON, G = ...
+local L = G.L
 
 G.ADDON = ADDON
 G.Prof = {}
@@ -144,23 +145,23 @@ function G.MoneyPlain(copper)
 	copper = math.abs(copper)
 	local g, s = floor(copper / 10000), floor(copper / 100) % 100
 	if g > 0 then
-		return format("%s%sg %ds", sign, Thousands(g), s)
+		return format(L["%s%sg %ds"], sign, Thousands(g), s)
 	end
-	return format("%s%ds %dc", sign, s, copper % 100)
+	return format(L["%s%ds %dc"], sign, s, copper % 100)
 end
 
 function G.Ago(t)
 	local d = G.Now() - (t or 0)
 	if d < 3600 then
-		return format("%d min ago", math.max(1, floor(d / 60)))
+		return format(L["%d min ago"], math.max(1, floor(d / 60)))
 	elseif d < 86400 then
-		return format("%d h ago", floor(d / 3600))
+		return format(L["%d h ago"], floor(d / 3600))
 	elseif d < 86400 * 60 then
-		return format("%d d ago", floor(d / 86400))
+		return format(L["%d d ago"], floor(d / 86400))
 	elseif d < 86400 * 730 then
-		return format("%d months ago", floor(d / (86400 * 30)))
+		return format(L["%d months ago"], floor(d / (86400 * 30)))
 	end
-	return format("%d years ago", floor(d / (86400 * 365)))
+	return format(L["%d years ago"], floor(d / (86400 * 365)))
 end
 
 -- "2 d 4 h", "3 h 10 min", "12 min"
@@ -176,11 +177,11 @@ function G.Duration(sec)
 end
 
 function G.DateTime(t)
-	return date("%m/%d/%Y %H:%M", t)
+	return date(L["%m/%d/%Y %H:%M"], t)
 end
 
 function G.DateShort(t)
-	return date("%m/%d/%Y", t)
+	return date(L["%m/%d/%Y"], t)
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -188,12 +189,12 @@ end
 ----------------------------------------------------------------------------------------------------
 
 G.SOUNDS = {
-	{ "ready", "Ready check", "READY_CHECK" },
-	{ "raid", "Raid warning", "RAID_WARNING" },
-	{ "quest", "Quest complete", "IG_QUEST_LIST_COMPLETE" },
-	{ "ping", "Map ping", "MAP_PING" },
-	{ "ah", "Auction house", "AUCTION_WINDOW_OPEN" },
-	{ "none", "No sound" },
+	{ "ready", L["Ready check"], "READY_CHECK" },
+	{ "raid", L["Raid warning"], "RAID_WARNING" },
+	{ "quest", L["Quest complete"], "IG_QUEST_LIST_COMPLETE" },
+	{ "ping", L["Map ping"], "MAP_PING" },
+	{ "ah", L["Auction house"], "AUCTION_WINDOW_OPEN" },
+	{ "none", L["No sound"] },
 }
 
 function G.PlaySound(key)

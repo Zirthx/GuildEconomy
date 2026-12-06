@@ -5,6 +5,7 @@
 -- de la ventana de Hermandad y comunidades, o en una ventana propia, grande y redimensionable.
 
 local _, G = ...
+local L = G.L
 local P, W = G.Prof, G.W
 
 local format = string.format
@@ -77,7 +78,7 @@ local function Members(skill)
 end
 
 -- Recipes without a known category go last, under "Other"
-local OTHER = { id = 0, name = "Other", order = 1e9 }
+local OTHER = { id = 0, name = L["Other"], order = 1e9 }
 
 -- Compares two category paths: -1, 0 or 1 (a parent goes before its subcategories)
 local function ComparePaths(a, b)
@@ -265,15 +266,15 @@ local function DetailRows(rid)
 	out[#out + 1] = { kind = "title", rid = rid }
 	local reagents = P.Reagents(rid)
 	if #reagents > 0 then
-		out[#out + 1] = { header = "Reagents " .. G.GREY .. "(in bags + bank / needed)|r" }
+		out[#out + 1] = { header = L["Reagents "] .. G.GREY .. L["(in bags + bank / needed)|r"] }
 		for _, r in ipairs(reagents) do
 			out[#out + 1] = { kind = "reagent", item = r.item, qty = r.qty }
 		end
 	end
 	local crafters = P.CraftersOfRecipe(rid)
-	out[#out + 1] = { header = format("Crafted by (%d)", #crafters) }
+	out[#out + 1] = { header = format(L["Crafted by (%d)"], #crafters) }
 	if #crafters == 0 then
-		out[#out + 1] = { kind = "note", text = "Nobody in the guild (with Guild Economy) knows this recipe." }
+		out[#out + 1] = { kind = "note", text = L["Nobody in the guild (with Guild Economy) knows this recipe."] }
 	end
 	for _, k in ipairs(crafters) do
 		out[#out + 1] = { kind = "crafter", key = k, rid = rid }
@@ -298,17 +299,24 @@ local function RecipeTooltip(owner, rid)
 		for i = 1, math.min(#crafters, 8) do
 			names[#names + 1] = (P.OnlineChar(crafters[i]) and (G.ONLINE .. " ") or "") .. P.Colored(crafters[i])
 		end
-		GameTooltip:AddLine(G.ACCENT .. "Crafted by:|r " .. table.concat(names, ", ")
+		GameTooltip:AddLine(G.ACCENT .. L["Crafted by:|r "] .. table.concat(names, ", ")
 			.. (#crafters > 8 and format(" %s(+%d)|r", G.GREY, #crafters - 8) or ""), 1, 1, 1, true)
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine("Click: details. Shift-click: link. Right-click: order.", 0, 1, 0, true)
+	GameTooltip:AddLine(L["Click: details. Shift-click: link. Right-click: order."], 0, 1, 0, true)
 	GameTooltip:Show()
 end
 
 ----------------------------------------------------------------------------------------------------
 -- Filas
 ----------------------------------------------------------------------------------------------------
+
+-- "|Ticon|t Master Forge (300)": a camp workshop with the skill needed to learn it
+local function StationLabel(rid)
+	local level = P.StationLevel(rid)
+	return format("|T%s:14:14:0:0:64:64:5:59:5:59|t %s%s", P.RecipeIcon(rid), P.RecipeName(rid),
+		level and format(" %s(%d)|r", G.GREY, level) or "")
+end
 
 local function InitProfRow(b, e)
 	W.Row(b, 20)
@@ -327,7 +335,23 @@ local function InitProfRow(b, e)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(e.name)
-		GameTooltip:AddLine(format("%d crafters, %d online", e.crafters, e.online), 1, 1, 1)
+		GameTooltip:AddLine(format(L["%d crafters, %d online"], e.crafters, e.online), 1, 1, 1)
+		local stations = P.GuildStations(e.skill)
+		if #stations > 0 then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(L["Camp workshops in the guild"], 1, 0.82, 0)
+			for _, s in ipairs(stations) do
+				local names = {}
+				for i = 1, math.min(#s.crafters, 4) do
+					local k = s.crafters[i]
+					names[#names + 1] = (P.OnlineChar(k) and (G.ONLINE .. " ") or "") .. P.Colored(k)
+				end
+				if #s.crafters > 4 then
+					names[#names + 1] = format("%s(+%d)|r", G.GREY, #s.crafters - 4)
+				end
+				GameTooltip:AddDoubleLine(StationLabel(s.rid), table.concat(names, ", "), 1, 1, 1, 1, 1, 1)
+			end
+		end
 		GameTooltip:Show()
 	end)
 end
@@ -338,7 +362,7 @@ local function LinkProfession(key, skill)
 	if p and p.link then
 		W.InsertLink(p.link)
 	else
-		G.Print("No link for that profession yet: it appears when the crafter opens their profession window with Guild Economy.")
+		G.Print(L["No link for that profession yet: it appears when the crafter opens their profession window with Guild Economy."])
 	end
 end
 
@@ -348,7 +372,13 @@ local function InitMemberRow(b, e)
 	b.icon:SetTexture("Interface\\Common\\Indicator-" .. (online and "Green" or "Gray"))
 	b.icon:SetTexCoord(0, 1, 0, 1)
 	local spec = P.SpecText(e.p)
-	b.text:SetText(P.Colored(e.key) .. (e.m.addon and "" or (G.GREY .. " *|r")) .. (spec and (G.GREY .. "  " .. spec .. "|r") or ""))
+	-- icons of their camp workshops, after the name
+	local stations, icons = P.StationsOf(e.p), ""
+	for _, rid in ipairs(stations) do
+		icons = icons .. format("|T%s:12:12:0:0:64:64:5:59:5:59|t", P.RecipeIcon(rid))
+	end
+	b.text:SetText(P.Colored(e.key) .. (e.m.addon and "" or (G.GREY .. " *|r")) .. (icons ~= "" and (" " .. icons) or "")
+		.. (spec and (G.GREY .. "  " .. spec .. "|r") or ""))
 	b.sub:SetText(format("%d/%d", e.p.rank or 0, e.p.max or 0))
 	b.sel:SetShown(state.member == e.key)
 	b:SetScript("OnClick", function(_, button)
@@ -356,9 +386,9 @@ local function InitMemberRow(b, e)
 			return W.Menu(b, function(_, root)
 				root:CreateTitle(e.key)
 				if online and not P.IsMine(e.key) then
-					root:CreateButton("Whisper " .. online, function() W.Whisper(online) end)
+					root:CreateButton(L["Whisper "] .. online, function() W.Whisper(online) end)
 				end
-				root:CreateButton("Link their profession", function() LinkProfession(e.key, state.skill) end)
+				root:CreateButton(L["Link their profession"], function() LinkProfession(e.key, state.skill) end)
 			end)
 		end
 		if IsModifiedClick("CHATLINK") then
@@ -376,24 +406,30 @@ local function InitMemberRow(b, e)
 			GameTooltip:AddLine(spec, 0.8, 0.8, 0.8, true)
 		end
 		if e.m.addon then
-			GameTooltip:AddDoubleLine("Known recipes", tostring(e.recipes), 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Known recipes"], tostring(e.recipes), 0.8, 0.8, 0.8, 1, 1, 1)
 			if e.p.ts and e.p.ts > 0 then
-				GameTooltip:AddDoubleLine("Updated", G.Ago(e.p.ts), 0.8, 0.8, 0.8, 1, 1, 1)
+				GameTooltip:AddDoubleLine(L["Updated"], G.Ago(e.p.ts), 0.8, 0.8, 0.8, 1, 1, 1)
+			end
+			if #stations > 0 then
+				GameTooltip:AddLine(L["Camp workshops:"], 1, 0.82, 0)
+				for _, rid in ipairs(stations) do
+					GameTooltip:AddLine("  " .. StationLabel(rid), 1, 1, 1)
+				end
 			end
 		else
-			GameTooltip:AddLine("Doesn't use Guild Economy: only their skill level is known.", 1, 0.6, 0.2, true)
+			GameTooltip:AddLine(L["Doesn't use Guild Economy: only their skill level is known."], 1, 0.6, 0.2, true)
 		end
 		if online and online ~= e.key then
-			GameTooltip:AddLine("Online on " .. P.Colored(online), 0.25, 1, 0.25)
+			GameTooltip:AddLine(L["Online on "] .. P.Colored(online), 0.25, 1, 0.25)
 		elseif not online then
-			GameTooltip:AddLine("Offline", 0.6, 0.6, 0.6)
+			GameTooltip:AddLine(L["Offline"], 0.6, 0.6, 0.6)
 		end
 		local alts = P.AltsOf(e.key)
 		if #alts > 0 then
-			GameTooltip:AddLine("Alts: " .. table.concat(alts, ", "), 0.6, 0.6, 0.6, true)
+			GameTooltip:AddLine(L["Alts: "] .. table.concat(alts, ", "), 0.6, 0.6, 0.6, true)
 		end
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("Click: see their recipes. Shift-click: link their profession.", 0, 1, 0, true)
+		GameTooltip:AddLine(L["Click: see their recipes. Shift-click: link their profession."], 0, 1, 0, true)
 		GameTooltip:Show()
 	end)
 end
@@ -401,8 +437,8 @@ end
 local function RecipeMenu(owner, rid)
 	W.Menu(owner, function(_, root)
 		root:CreateTitle(P.RecipeName(rid))
-		root:CreateButton("Place an order...", function() P.OpenOrderDialog(rid) end)
-		root:CreateButton("Link in chat", function() W.InsertLink(P.RecipeLink(rid)) end)
+		root:CreateButton(L["Place an order..."], function() P.OpenOrderDialog(rid) end)
+		root:CreateButton(L["Link in chat"], function() W.InsertLink(P.RecipeLink(rid)) end)
 		local any = false
 		for _, k in ipairs(P.CraftersOfRecipe(rid)) do
 			local online = P.OnlineChar(k)
@@ -411,7 +447,7 @@ local function RecipeMenu(owner, rid)
 					root:CreateDivider()
 					any = true
 				end
-				root:CreateButton("Whisper " .. online, function() W.Whisper(online) end)
+				root:CreateButton(L["Whisper "] .. online, function() W.Whisper(online) end)
 			end
 		end
 	end)
@@ -469,14 +505,14 @@ local function InitRecipeRow(b, e)
 		local have = C_Item.GetItemCount(e.item, true) or 0
 		local vendor = P.VendorInfo(e.item)
 		b.icon:SetTexture(C_Item.GetItemIconByID(e.item) or 134400)
-		b.text:SetText(P.QualityHex(e.item) .. P.ItemName(e.item) .. "|r" .. (vendor and (G.GREY .. "  · vendor|r") or ""))
+		b.text:SetText(P.QualityHex(e.item) .. P.ItemName(e.item) .. "|r" .. (vendor and (G.GREY .. L["  · vendor|r"]) or ""))
 		b.sub:SetText((have >= e.qty and G.GREEN or G.RED) .. have .. "|r / " .. e.qty)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetItemByID(e.item)
 			if vendor and vendor.m then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine("Click: take me to the vendor.", 0, 1, 0)
+				GameTooltip:AddLine(L["Click: take me to the vendor."], 0, 1, 0)
 			end
 			GameTooltip:Show()
 		end)
@@ -496,8 +532,8 @@ local function InitRecipeRow(b, e)
 		local online = P.OnlineChar(e.key)
 		b.icon:SetTexture("Interface\\Common\\Indicator-" .. (online and "Green" or "Gray"))
 		b.icon:SetTexCoord(0, 1, 0, 1)
-		b.text:SetText(P.Colored(e.key) .. (P.IsMine(e.key) and (G.GREY .. "  (your character)|r") or ""))
-		b.sub:SetText(online and (G.GREEN .. (online == e.key and "online" or ("on " .. online)) .. "|r") or (G.GREY .. "offline|r"))
+		b.text:SetText(P.Colored(e.key) .. (P.IsMine(e.key) and (G.GREY .. L["  (your character)|r"]) or ""))
+		b.sub:SetText(online and (G.GREEN .. (online == e.key and L["online"] or (L["on "] .. online)) .. "|r") or (G.GREY .. L["offline|r"]))
 		b:SetScript("OnClick", function(_, button)
 			if P.IsMine(e.key) then
 				return
@@ -512,7 +548,7 @@ local function InitRecipeRow(b, e)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(P.Colored(e.key))
-			GameTooltip:AddLine("Click: whisper. Right-click: place an order.", 0, 1, 0)
+			GameTooltip:AddLine(L["Click: whisper. Right-click: place an order."], 0, 1, 0)
 			GameTooltip:Show()
 		end)
 		return
@@ -550,7 +586,7 @@ local function UpdateStatus()
 			withAddon = withAddon + 1
 		end
 	end
-	statusText:SetText(format("%d crafters · %d with Guild Economy", total, withAddon))
+	statusText:SetText(format(L["%d crafters · %d with Guild Economy"], total, withAddon))
 end
 
 function Refresh()
@@ -558,7 +594,7 @@ function Refresh()
 		return
 	end
 	if not P.Guild() then
-		profList:Fill({}, "You are not in a guild.")
+		profList:Fill({}, L["You are not in a guild."])
 		memberList:Fill({})
 		recipeList:Fill({})
 		return
@@ -568,16 +604,16 @@ function Refresh()
 	if not state.skill and profs[1] then
 		state.skill = profs[1].skill
 	end
-	profList:Fill(profs, "No data yet.\nOpen your profession window to record your professions.", true)
+	profList:Fill(profs, L["No data yet.\nOpen your profession window to record your professions."], true)
 
 	local searching = state.search ~= ""
 	if searching then
-		colMembers.title:SetText("Crafters")
-		memberList:Fill({}, "Searching all professions.")
+		colMembers.title:SetText(L["Crafters"])
+		memberList:Fill({}, L["Searching all professions."])
 	else
 		local name = state.skill and P.ProfName(state.skill) or ""
-		colMembers.title:SetText("Crafters" .. (name ~= "" and (G.GREY .. " · " .. name .. "|r") or ""))
-		memberList:Fill(state.skill and Members(state.skill) or {}, "Nobody has this profession.", true)
+		colMembers.title:SetText(L["Crafters"] .. (name ~= "" and (G.GREY .. " · " .. name .. "|r") or ""))
+		memberList:Fill(state.skill and Members(state.skill) or {}, L["Nobody has this profession."], true)
 	end
 
 	if state.recipe and not searching then
@@ -585,7 +621,7 @@ function Refresh()
 		colRecipes.orderBtn:Show()
 		catDrop:Hide()
 		missingBtn:Hide()
-		colRecipes.title:SetText("Recipe details")
+		colRecipes.title:SetText(L["Recipe details"])
 		recipeList:Fill(DetailRows(state.recipe), "")
 		return
 	end
@@ -597,26 +633,26 @@ function Refresh()
 	local rows, n, cats = Recipes()
 	colRecipes.cats = cats
 	if searching then
-		colRecipes.title:SetText(format("Results (%d)", n))
+		colRecipes.title:SetText(format(L["Results (%d)"], n))
 	elseif state.missing then
 		local _, unknown = P.MissingRecipes(state.skill)
-		colRecipes.title:SetText(format("Missing in the guild (%d)", n) .. ((unknown or 0) > 0 and (G.GREY .. " *|r") or ""))
+		colRecipes.title:SetText(format(L["Missing in the guild (%d)"], n) .. ((unknown or 0) > 0 and (G.GREY .. " *|r") or ""))
 	elseif state.member then
 		colRecipes.title:SetText(P.Colored(state.member) .. format(" (%d)", n))
 	else
-		colRecipes.title:SetText(format("Recipes (%d)", n))
+		colRecipes.title:SetText(format(L["Recipes (%d)"], n))
 	end
-	missingBtn:SetText(state.missing and "Show all" or "Missing")
+	missingBtn:SetText(state.missing and L["Show all"] or L["Missing"])
 	local empty
 	if searching then
-		empty = "Nobody knows a recipe with that name."
+		empty = L["Nobody knows a recipe with that name."]
 	elseif state.missing then
-		empty = P.DB().all[state.skill] and "Every known recipe of this profession is known by someone."
-			or "The full list is not known yet: it is requested from members with this profession (or open yours)."
+		empty = P.DB().all[state.skill] and L["Every known recipe of this profession is known by someone."]
+			or L["The full list is not known yet: it is requested from members with this profession (or open yours)."]
 	elseif state.member then
-		empty = "No known recipes: they may not use Guild Economy or haven't opened their profession yet."
+		empty = L["No known recipes: they may not use Guild Economy or haven't opened their profession yet."]
 	else
-		empty = "No known recipes for this profession."
+		empty = L["No known recipes for this profession."]
 	end
 	recipeList:Fill(rows, empty, true)
 end
@@ -627,7 +663,7 @@ local function BuildProfsPage(page)
 	searchBox:SetPoint("TOPLEFT", 8, -4)
 	searchBox:SetAutoFocus(false)
 	if searchBox.Instructions then
-		searchBox.Instructions:SetText("Search recipe...")
+		searchBox.Instructions:SetText(L["Search recipe..."])
 	end
 	local searchSoon = G.Debounce(0.3, function() Refresh() end)
 	searchBox:HookScript("OnTextChanged", function(self)
@@ -637,7 +673,7 @@ local function BuildProfsPage(page)
 		searchSoon()
 	end)
 
-	local online = W.Check(page, "Online only")
+	local online = W.Check(page, L["Online only"])
 	online:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
 	online:SetScript("OnClick", function(self)
 		state.onlyOnline = self:GetChecked() and true or false
@@ -647,13 +683,13 @@ local function BuildProfsPage(page)
 	statusText = W.Text(page, "GameFontDisableSmall", "RIGHT")
 	statusText:SetPoint("TOPRIGHT", -6, -8)
 
-	local colProfs = W.Box(page, "Professions")
+	local colProfs = W.Box(page, L["Professions"])
 	colProfs:SetPoint("TOPLEFT", 0, -30)
 	colProfs:SetPoint("BOTTOMLEFT", 0, 0)
 	colProfs:SetWidth(180)
 	profList = W.List(colProfs, 24, InitProfRow)
 
-	colMembers = W.Box(page, "Crafters")
+	colMembers = W.Box(page, L["Crafters"])
 	colMembers:SetPoint("TOPLEFT", colProfs, "TOPRIGHT", 4, 0)
 	colMembers:SetPoint("BOTTOMLEFT", colProfs, "BOTTOMRIGHT", 4, 0)
 	colMembers:SetWidth(230)
@@ -667,26 +703,26 @@ local function BuildProfsPage(page)
 		end
 	end)
 
-	colRecipes = W.Box(page, "Recipes")
+	colRecipes = W.Box(page, L["Recipes"])
 	colRecipes:SetPoint("TOPLEFT", colMembers, "TOPRIGHT", 4, 0)
 	colRecipes:SetPoint("BOTTOMRIGHT", 0, 0)
 	colRecipes.title:SetPoint("RIGHT", -190, 0)
 	recipeList = W.List(colRecipes, 20, InitRecipeRow)
 
-	missingBtn = W.Button(colRecipes, "Missing", 70, 20)
+	missingBtn = W.Button(colRecipes, L["Missing"], 70, 20)
 	missingBtn:SetPoint("TOPRIGHT", -6, -4)
 	missingBtn:SetScript("OnClick", function()
 		state.missing = not state.missing
 		state.cat, state.recipe = nil, nil
 		Refresh()
 	end)
-	W.Tooltip(missingBtn, "Recipes missing in the guild",
-		"Recipes of this profession that nobody with Guild Economy has learned: patterns to buy, find or learn.")
+	W.Tooltip(missingBtn, L["Recipes missing in the guild"],
+		L["Recipes of this profession that nobody with Guild Economy has learned: patterns to buy, find or learn."])
 
 	catDrop = CreateFrame("DropdownButton", nil, colRecipes, "WowStyle1DropdownTemplate")
 	catDrop:SetPoint("RIGHT", missingBtn, "LEFT", -4, 0)
 	catDrop:SetWidth(110)
-	catDrop:SetDefaultText("Category")
+	catDrop:SetDefaultText(L["Category"])
 	catDrop:SetupMenu(function(_, root)
 		-- -1 = all categories
 		local function IsSel(id) return (state.cat or -1) == id end
@@ -694,13 +730,13 @@ local function BuildProfsPage(page)
 			state.cat = id ~= -1 and id or nil
 			Refresh()
 		end
-		root:CreateRadio("All", IsSel, SetSel, -1)
+		root:CreateRadio(L["All"], IsSel, SetSel, -1)
 		for _, node in ipairs(colRecipes.cats or {}) do
 			root:CreateRadio(string.rep("   ", node.depth - 1) .. node.name, IsSel, SetSel, node.id)
 		end
 	end)
 
-	backBtn = W.Button(colRecipes, "Back", 70, 20)
+	backBtn = W.Button(colRecipes, L["Back"], 70, 20)
 	backBtn:SetPoint("TOPRIGHT", -6, -4)
 	backBtn:SetScript("OnClick", function()
 		state.recipe = nil
@@ -709,7 +745,7 @@ local function BuildProfsPage(page)
 	backBtn:Hide()
 
 	-- "Place order" in the recipe details (the crafter can still be picked in the order window)
-	local orderBtn = W.Button(colRecipes, "Place order", 100, 20)
+	local orderBtn = W.Button(colRecipes, L["Place order"], 100, 20)
 	orderBtn:SetPoint("RIGHT", backBtn, "LEFT", -4, 0)
 	local accent = W.Solid(orderBtn, "BACKGROUND", { G.ACCENT_RGB[1], G.ACCENT_RGB[2], G.ACCENT_RGB[3], 0.35 }, -6)
 	accent:SetAllPoints()
@@ -718,7 +754,7 @@ local function BuildProfsPage(page)
 			P.OpenOrderDialog(state.recipe)
 		end
 	end)
-	W.Tooltip(orderBtn, "Place an order", "Order this recipe from a guild crafter: choose the crafter, the quantity and whether you provide the materials.")
+	W.Tooltip(orderBtn, L["Place an order"], L["Order this recipe from a guild crafter: choose the crafter, the quantity and whether you provide the materials."])
 	orderBtn:Hide()
 	colRecipes.orderBtn = orderBtn
 
@@ -808,30 +844,30 @@ local function BuildPanel()
 	line:SetHeight(1)
 	panel.header = header
 
-	AddPage("profs", "Professions", BuildProfsPage)
-	AddPage("orders", "Orders", P.BuildOrdersPage)
-	AddPage("cds", "Cooldowns", P.BuildCooldownsPage)
+	AddPage("profs", L["Professions"], BuildProfsPage)
+	AddPage("orders", L["Orders"], P.BuildOrdersPage)
+	AddPage("cds", L["Cooldowns"], P.BuildCooldownsPage)
 	if G.Bank.BuildView then
-		AddPage("bank", "Bank", function(page)
+		AddPage("bank", L["Bank"], function(page)
 			local view = G.Bank.BuildView(page)
 			page.OnShowPage = view.Refresh
 		end)
 	end
 
-	local options = W.IconButton(header, ICONS.options, 24, "Options", "Guild Economy options.")
+	local options = W.IconButton(header, ICONS.options, 24, L["Options"], L["Guild Economy options."])
 	options:SetPoint("RIGHT", -6, 0)
 	options:SetScript("OnClick", function() G.OpenOptions() end)
 
-	local sync = W.IconButton(header, ICONS.sync, 24, "Sync with the guild",
-		"Asks online members again for their professions, recipes, orders, cooldowns and bank history.")
+	local sync = W.IconButton(header, ICONS.sync, 24, L["Sync with the guild"],
+		L["Asks online members again for their professions, recipes, orders, cooldowns and bank history."])
 	sync:SetPoint("RIGHT", options, "LEFT", -4, 0)
 	sync:SetScript("OnClick", function()
-		G.Print(P.SyncNow() and "Requesting data from the guild..." or "Your guild is not known yet.")
+		G.Print(P.SyncNow() and L["Requesting data from the guild..."] or L["Your guild is not known yet."])
 	end)
 
 	panel.big = W.IconButton(header, ICONS.large, 24,
-		function() return docked and "Large window" or "Back to the guild window" end,
-		function() return docked and "Opens Guild Economy in its own large, resizable window." or "Puts Guild Economy back in the guild window." end)
+		function() return docked and L["Large window"] or L["Back to the guild window"] end,
+		function() return docked and L["Opens Guild Economy in its own large, resizable window."] or L["Puts Guild Economy back in the guild window."] end)
 	panel.big:SetPoint("RIGHT", sync, "LEFT", -4, 0)
 	panel.big:SetScript("OnClick", function()
 		if docked then
@@ -1104,7 +1140,7 @@ local function SetupGuildFrame()
 	guildTab:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(G.ACCENT .. "Guild Economy|r")
-		GameTooltip:AddLine("Guild professions, orders, cooldowns and bank.", 1, 1, 1, true)
+		GameTooltip:AddLine(L["Guild professions, orders, cooldowns and bank."], 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	guildTab:SetScript("OnLeave", GameTooltip_Hide)
@@ -1151,7 +1187,7 @@ end
 
 function UI.OpenGuildTab(page)
 	if not IsInGuild() then
-		return G.Print("You are not in a guild.")
+		return G.Print(L["You are not in a guild."])
 	end
 	if page then
 		current = page
@@ -1163,7 +1199,7 @@ function UI.OpenGuildTab(page)
 		return
 	end
 	if InCombatLockdown() then
-		return G.Print("Available out of combat.")
+		return G.Print(L["Available out of combat."])
 	end
 	if not (CommunitiesFrame and CommunitiesFrame:IsShown()) then
 		ToggleGuildFrame()
@@ -1185,7 +1221,7 @@ end
 
 function UI.OpenLarge(page)
 	if not IsInGuild() then
-		return G.Print("You are not in a guild.")
+		return G.Print(L["You are not in a guild."])
 	end
 	if page then
 		current = page

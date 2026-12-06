@@ -7,6 +7,7 @@
 -- la cola espera y los envia despues, sin perder nada.
 
 local _, G = ...
+local L = G.L
 local ok = G.ok
 
 local RATE = 1.0     -- mensajes por segundo sostenidos
@@ -122,7 +123,7 @@ local function Flooding(key)
 	end
 	floodCount[key] = floodCount[key] + 1
 	if floodCount[key] == FLOOD_MAX + 1 and G.debug then
-		G.Print("Too many messages from " .. key .. ": ignoring them for a few seconds.")
+		G.Print(L["Too many messages from "] .. key .. L[": ignoring them for a few seconds."])
 	end
 	return floodCount[key] > FLOOD_MAX
 end
@@ -150,7 +151,7 @@ G.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
 	G.commStats.received = G.commStats.received + 1
 	local good, err = pcall(handler, key, text)
 	if not good and G.debug then
-		G.Print("Error reading a message from " .. key .. ": " .. tostring(err))
+		G.Print(L["Error reading a message from "] .. key .. ": " .. tostring(err))
 	end
 end)
 

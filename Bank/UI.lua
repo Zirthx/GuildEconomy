@@ -6,19 +6,20 @@
 --   Oro · Objetos por miembro · Objetos · Actividad
 
 local _, G = ...
+local L = G.L
 local B, W = G.Bank, G.W
 
 local format = string.format
 
 local PERIODS = {
-	{ 7, "Last 7 days" },
-	{ 30, "Last 30 days" },
-	{ 90, "Last 90 days" },
-	{ 0, "All history" },
+	{ 7, L["Last 7 days"] },
+	{ 30, L["Last 30 days"] },
+	{ 90, L["Last 90 days"] },
+	{ 0, L["All history"] },
 }
 
 local function ItemName(item)
-	return (C_Item.GetItemNameByID(item)) or ("item " .. item)
+	return (C_Item.GetItemNameByID(item)) or (L["item "] .. item)
 end
 
 local function ItemColored(item)
@@ -47,9 +48,9 @@ end
 ----------------------------------------------------------------------------------------------------
 
 StaticPopupDialogs["GUILDECONOMY_BANK_SET_MAIN"] = {
-	text = "Which main character is |cffffffff%s|r an alt of?\n(name of the main)",
-	button1 = ACCEPT or "Accept",
-	button2 = CANCEL or "Cancel",
+	text = L["Which main character is |cffffffff%s|r an alt of?\n(name of the main)"],
+	button1 = ACCEPT or L["Accept"],
+	button2 = CANCEL or L["Cancel"],
 	hasEditBox = 1,
 	maxLetters = 48,
 	OnAccept = function(self, alt)
@@ -58,7 +59,7 @@ StaticPopupDialogs["GUILDECONOMY_BANK_SET_MAIN"] = {
 		local g = B.Guild()
 		if g and main and main ~= "" then
 			B.SetMain(g, alt, main)
-			G.Print(format("%s is now linked to %s.", alt, main))
+			G.Print(format(L["%s is now linked to %s."], alt, main))
 		end
 	end,
 	EditBoxOnEnterPressed = function(box)
@@ -83,7 +84,7 @@ StaticPopupDialogs["GUILDECONOMY_BANK_SET_MAIN"] = {
 local VIEWS = {}
 
 VIEWS.money = {
-	label = "Gold",
+	label = L["Gold"],
 	rows = function(A)
 		local out = {}
 		for _, p in pairs(A.people) do
@@ -98,25 +99,25 @@ VIEWS.money = {
 	default = 5,
 	bar = function(p) return p.dep end,
 	cols = {
-		{ "Member", nil, "LEFT", sort = function(p) return p.name end, text = function(p) return G.Colored(p.name) end },
-		{ "Deposited", 100, "RIGHT", sort = function(p) return p.dep end, text = function(p) return G.Money(p.dep) end },
-		{ "Withdrawn", 100, "RIGHT", sort = function(p) return p.wd end, text = function(p) return G.Money(p.wd) end },
-		{ "Repairs", 100, "RIGHT", sort = function(p) return p.rep end, text = function(p) return G.Money(p.rep) end },
-		{ "Net", 100, "RIGHT", sort = function(p) return p.net end, text = function(p) return Net(p.net, true) end },
-		{ "Last", 80, "RIGHT", sort = function(p) return p.last end, text = function(p) return G.GREY .. G.Ago(p.last) .. "|r" end },
+		{ L["Member"], nil, "LEFT", sort = function(p) return p.name end, text = function(p) return G.Colored(p.name) end },
+		{ L["Deposited"], 100, "RIGHT", sort = function(p) return p.dep end, text = function(p) return G.Money(p.dep) end },
+		{ L["Withdrawn"], 100, "RIGHT", sort = function(p) return p.wd end, text = function(p) return G.Money(p.wd) end },
+		{ L["Repairs"], 100, "RIGHT", sort = function(p) return p.rep end, text = function(p) return G.Money(p.rep) end },
+		{ L["Net"], 100, "RIGHT", sort = function(p) return p.net end, text = function(p) return Net(p.net, true) end },
+		{ L["Last"], 80, "RIGHT", sort = function(p) return p.last end, text = function(p) return G.GREY .. G.Ago(p.last) .. "|r" end },
 	},
 	cards = function(A)
 		return {
-			{ "Deposited", G.Money(A.dep) },
-			{ "Withdrawn", G.Money(A.wd) },
-			{ "Repairs", G.Money(A.rep) },
-			{ "Net for the period", Net(A.net, true) },
+			{ L["Deposited"], G.Money(A.dep) },
+			{ L["Withdrawn"], G.Money(A.wd) },
+			{ L["Repairs"], G.Money(A.rep) },
+			{ L["Net for the period"], Net(A.net, true) },
 		}
 	end,
 }
 
 VIEWS.members = {
-	label = "Items by member",
+	label = L["Items by member"],
 	rows = function(A)
 		local out = {}
 		for _, p in pairs(A.people) do
@@ -131,12 +132,12 @@ VIEWS.members = {
 	default = 4,
 	bar = function(p) return p.iin end,
 	cols = {
-		{ "Member", nil, "LEFT", sort = function(p) return p.name end, text = function(p) return G.Colored(p.name) end },
-		{ "Deposited", 90, "RIGHT", sort = function(p) return p.iin end, text = function(p) return Count(p.iin) end },
-		{ "Withdrawn", 90, "RIGHT", sort = function(p) return p.iout end, text = function(p) return Count(p.iout) end },
-		{ "Net", 90, "RIGHT", sort = function(p) return p.inet end, text = function(p) return Net(p.inet) end },
-		{ "Transactions", 90, "RIGHT", sort = function(p) return p.itx end, text = function(p) return Count(p.itx) end },
-		{ "Last", 80, "RIGHT", sort = function(p) return p.last end, text = function(p) return G.GREY .. G.Ago(p.last) .. "|r" end },
+		{ L["Member"], nil, "LEFT", sort = function(p) return p.name end, text = function(p) return G.Colored(p.name) end },
+		{ L["Deposited"], 90, "RIGHT", sort = function(p) return p.iin end, text = function(p) return Count(p.iin) end },
+		{ L["Withdrawn"], 90, "RIGHT", sort = function(p) return p.iout end, text = function(p) return Count(p.iout) end },
+		{ L["Net"], 90, "RIGHT", sort = function(p) return p.inet end, text = function(p) return Net(p.inet) end },
+		{ L["Transactions"], 90, "RIGHT", sort = function(p) return p.itx end, text = function(p) return Count(p.itx) end },
+		{ L["Last"], 80, "RIGHT", sort = function(p) return p.last end, text = function(p) return G.GREY .. G.Ago(p.last) .. "|r" end },
 	},
 	cards = function(A)
 		local n = 0
@@ -146,16 +147,16 @@ VIEWS.members = {
 			end
 		end
 		return {
-			{ "Items deposited", G.Thousands(A.iin) },
-			{ "Items withdrawn", G.Thousands(A.iout) },
-			{ "Net", Net(A.iin - A.iout) },
-			{ "Members", G.Thousands(n) },
+			{ L["Items deposited"], G.Thousands(A.iin) },
+			{ L["Items withdrawn"], G.Thousands(A.iout) },
+			{ L["Net"], Net(A.iin - A.iout) },
+			{ L["Members"], G.Thousands(n) },
 		}
 	end,
 }
 
 VIEWS.items = {
-	label = "Items",
+	label = L["Items"],
 	rows = function(A)
 		local out = {}
 		for _, it in pairs(A.items) do
@@ -167,12 +168,12 @@ VIEWS.items = {
 	icon = function(it) return C_Item.GetItemIconByID(it.item) or 134400 end,
 	default = 5,
 	cols = {
-		{ "Item", nil, "LEFT", sort = function(it) return ItemName(it.item) end, text = function(it) return ItemColored(it.item) end },
-		{ "In", 90, "RIGHT", sort = function(it) return it.qin end, text = function(it) return Count(it.qin) end },
-		{ "Out", 90, "RIGHT", sort = function(it) return it.qout end, text = function(it) return Count(it.qout) end },
-		{ "Net", 90, "RIGHT", sort = function(it) return it.qnet end, text = function(it) return Net(it.qnet) end },
-		{ "Transactions", 90, "RIGHT", sort = function(it) return it.tx end, text = function(it) return Count(it.tx) end },
-		{ "Last", 80, "RIGHT", sort = function(it) return it.last end, text = function(it) return G.GREY .. G.Ago(it.last) .. "|r" end },
+		{ L["Item"], nil, "LEFT", sort = function(it) return ItemName(it.item) end, text = function(it) return ItemColored(it.item) end },
+		{ L["In"], 90, "RIGHT", sort = function(it) return it.qin end, text = function(it) return Count(it.qin) end },
+		{ L["Out"], 90, "RIGHT", sort = function(it) return it.qout end, text = function(it) return Count(it.qout) end },
+		{ L["Net"], 90, "RIGHT", sort = function(it) return it.qnet end, text = function(it) return Net(it.qnet) end },
+		{ L["Transactions"], 90, "RIGHT", sort = function(it) return it.tx end, text = function(it) return Count(it.tx) end },
+		{ L["Last"], 80, "RIGHT", sort = function(it) return it.last end, text = function(it) return G.GREY .. G.Ago(it.last) .. "|r" end },
 	},
 	cards = function(A)
 		local n = 0
@@ -180,10 +181,10 @@ VIEWS.items = {
 			n = n + 1
 		end
 		return {
-			{ "Different items", G.Thousands(n) },
-			{ "In", G.Thousands(A.iin) },
-			{ "Out", G.Thousands(A.iout) },
-			{ "Net", Net(A.iin - A.iout) },
+			{ L["Different items"], G.Thousands(n) },
+			{ L["In"], G.Thousands(A.iin) },
+			{ L["Out"], G.Thousands(A.iout) },
+			{ L["Net"], Net(A.iin - A.iout) },
 		}
 	end,
 }
@@ -194,9 +195,9 @@ local function ActionText(e)
 		return (B.MONEY_KINDS[r.k] or r.k)
 	end
 	if r.k == "move" then
-		return format("moved (tab %d to %d)", r.s or 0, r.d or 0)
+		return format(L["moved (tab %d to %d)"], r.s or 0, r.d or 0)
 	end
-	return (B.ITEM_KINDS[r.k] or r.k) .. G.GREY .. format(" (tab %d)", r.s or 0) .. "|r"
+	return (B.ITEM_KINDS[r.k] or r.k) .. G.GREY .. format(L[" (tab %d)"], r.s or 0) .. "|r"
 end
 
 local function ActivityDetail(e)
@@ -208,7 +209,7 @@ local function ActivityDetail(e)
 end
 
 VIEWS.activity = {
-	label = "Activity",
+	label = L["Activity"],
 	isActivity = true,
 	match = function(e, s)
 		if e.r.w:lower():find(s, 1, true) then
@@ -219,17 +220,17 @@ VIEWS.activity = {
 	icon = function(e) return e.money and 133784 or (C_Item.GetItemIconByID(e.r.i) or 134400) end,
 	default = 1,
 	cols = {
-		{ "Date", 110, "LEFT", sort = function(e) return e.r.t end, text = function(e) return G.GREY .. date("%m/%d/%y %H:00", e.r.t) .. "|r" end },
-		{ "Member", 140, "LEFT", sort = function(e) return e.r.w end, text = function(e) return e.r.w ~= "" and G.Colored(e.r.w) or (G.GREY .. "guild|r") end },
-		{ "Action", 170, "LEFT", sort = function(e) return e.r.k end, text = ActionText },
-		{ "Detail", nil, "RIGHT", sort = function(e) return e.money and e.r.a or e.r.c end, text = ActivityDetail },
+		{ L["Date"], 110, "LEFT", sort = function(e) return e.r.t end, text = function(e) return G.GREY .. date(L["%m/%d/%y %H:00"], e.r.t) .. "|r" end },
+		{ L["Member"], 140, "LEFT", sort = function(e) return e.r.w end, text = function(e) return e.r.w ~= "" and G.Colored(e.r.w) or (G.GREY .. L["guild|r"]) end },
+		{ L["Action"], 170, "LEFT", sort = function(e) return e.r.k end, text = ActionText },
+		{ L["Detail"], nil, "RIGHT", sort = function(e) return e.money and e.r.a or e.r.c end, text = ActivityDetail },
 	},
 	cards = function(A, rows)
 		return {
-			{ "Transactions", G.Thousands(#rows) },
-			{ "Gold in", G.Money(A.dep + A.income) },
-			{ "Gold out", G.Money(A.wd + A.rep + A.costs) },
-			{ "Net", Net(A.net, true) },
+			{ L["Transactions"], G.Thousands(#rows) },
+			{ L["Gold in"], G.Money(A.dep + A.income) },
+			{ L["Gold out"], G.Money(A.wd + A.rep + A.costs) },
+			{ L["Net"], Net(A.net, true) },
 		}
 	end,
 }
@@ -305,11 +306,11 @@ function B.BuildView(parent)
 	end
 
 	local read = W.IconButton(parent, { "Interface\\Icons\\INV_Scroll_03", "Interface\\Icons\\INV_Misc_Note_01" }, 24,
-		"Read the bank logs", "Reads the gold and item logs again. The guild bank must be open.")
+		L["Read the bank logs"], L["Reads the gold and item logs again. The guild bank must be open."])
 	read:SetPoint("TOPRIGHT", 0, -2)
 	read:SetScript("OnClick", function()
 		if not B.QueryLogs() then
-			G.Print("Open the guild bank to read its logs.")
+			G.Print(L["Open the guild bank to read its logs."])
 		end
 	end)
 
@@ -318,7 +319,7 @@ function B.BuildView(parent)
 	search:SetPoint("RIGHT", read, "LEFT", -8, 0)
 	search:SetAutoFocus(false)
 	if search.Instructions then
-		search.Instructions:SetText("Search...")
+		search.Instructions:SetText(L["Search..."])
 	end
 	local searchSoon = G.Debounce(0.3, function() V.Refresh() end)
 	search:HookScript("OnTextChanged", function(self)
@@ -364,7 +365,7 @@ function B.BuildView(parent)
 		end
 	end)
 
-	local clearFilter = W.Button(box, "Clear filter", 90, 18)
+	local clearFilter = W.Button(box, L["Clear filter"], 90, 18)
 	clearFilter:SetPoint("RIGHT", period, "LEFT", -6, 0)
 	clearFilter:SetScript("OnClick", function()
 		V.who, V.item = nil, nil
@@ -464,19 +465,19 @@ function B.BuildView(parent)
 				local g = B.Guild()
 				return W.Menu(b, function(_, root)
 					root:CreateTitle(e.name)
-					root:CreateButton("See their activity", function()
+					root:CreateButton(L["See their activity"], function()
 						V.view, V.who, V.item, V.sortCol = "activity", e.name, nil, nil
 						V.Refresh()
 					end)
-					root:CreateButton("Is an alt of...", function()
+					root:CreateButton(L["Is an alt of..."], function()
 						StaticPopup_Show("GUILDECONOMY_BANK_SET_MAIN", e.name, nil, e.name)
 					end)
 					if g then
 						for _, alt in ipairs(B.AltsOf(g, e.name)) do
-							root:CreateButton("Unlink " .. alt, function() B.SetMain(g, alt, nil) end)
+							root:CreateButton(L["Unlink "] .. alt, function() B.SetMain(g, alt, nil) end)
 						end
 						if g.mains[e.name] then
-							root:CreateButton("Unlink from " .. g.mains[e.name], function() B.SetMain(g, e.name, nil) end)
+							root:CreateButton(L["Unlink from "] .. g.mains[e.name], function() B.SetMain(g, e.name, nil) end)
 						end
 					end
 				end)
@@ -491,32 +492,32 @@ function B.BuildView(parent)
 					GameTooltip:SetItemByID(e.r.i)
 					GameTooltip:AddLine(" ")
 				end
-				GameTooltip:AddDoubleLine("Approximate date", G.DateTime(e.r.t), 0.8, 0.8, 0.8, 1, 1, 1)
+				GameTooltip:AddDoubleLine(L["Approximate date"], G.DateTime(e.r.t), 0.8, 0.8, 0.8, 1, 1, 1)
 				GameTooltip:Show()
 				return
 			end
 			if V.view == "items" then
 				GameTooltip:SetItemByID(e.item)
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine("Click: see its transactions.", 0, 1, 0)
+				GameTooltip:AddLine(L["Click: see its transactions."], 0, 1, 0)
 				GameTooltip:Show()
 				return
 			end
 			GameTooltip:AddLine(G.Colored(e.name))
-			GameTooltip:AddDoubleLine("Gold deposited", G.Money(e.dep, true), 0.8, 0.8, 0.8, 1, 1, 1)
-			GameTooltip:AddDoubleLine("Gold withdrawn", G.Money(e.wd, true), 0.8, 0.8, 0.8, 1, 1, 1)
-			GameTooltip:AddDoubleLine("Repairs", G.Money(e.rep, true), 0.8, 0.8, 0.8, 1, 1, 1)
-			GameTooltip:AddDoubleLine("Items deposited / withdrawn", e.iin .. " / " .. e.iout, 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Gold deposited"], G.Money(e.dep, true), 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Gold withdrawn"], G.Money(e.wd, true), 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Repairs"], G.Money(e.rep, true), 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Items deposited / withdrawn"], e.iin .. " / " .. e.iout, 0.8, 0.8, 0.8, 1, 1, 1)
 			if e.first then
-				GameTooltip:AddDoubleLine("First transaction", G.DateShort(e.first), 0.8, 0.8, 0.8, 1, 1, 1)
+				GameTooltip:AddDoubleLine(L["First transaction"], G.DateShort(e.first), 0.8, 0.8, 0.8, 1, 1, 1)
 			end
 			local g = B.Guild()
 			local alts = g and B.AltsOf(g, e.name) or {}
 			if #alts > 0 then
-				GameTooltip:AddLine("Alts: " .. table.concat(alts, ", "), 0.6, 0.6, 0.6, true)
+				GameTooltip:AddLine(L["Alts: "] .. table.concat(alts, ", "), 0.6, 0.6, 0.6, true)
 			end
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine("Click: see their activity. Right-click: link alts.", 0, 1, 0, true)
+			GameTooltip:AddLine(L["Click: see their activity. Right-click: link alts."], 0, 1, 0, true)
 			GameTooltip:Show()
 		end)
 	end
@@ -549,8 +550,8 @@ function B.BuildView(parent)
 			filterText:SetText("")
 			clearFilter:Hide()
 			list:Fill({}, IsInGuild()
-				and "No history yet.\n\nOpen the guild bank to read its logs, or wait for another member with Guild Economy to share theirs."
-				or "You are not in a guild.")
+				and L["No history yet.\n\nOpen the guild bank to read its logs, or wait for another member with Guild Economy to share theirs."]
+				or L["You are not in a guild."])
 			status:SetText("")
 			return
 		end
@@ -607,9 +608,9 @@ function B.BuildView(parent)
 
 		local filter
 		if V.who then
-			filter = "Activity of " .. G.Colored(V.who)
+			filter = L["Activity of "] .. G.Colored(V.who)
 		elseif V.item then
-			filter = "Transactions of " .. ItemColored(V.item)
+			filter = L["Transactions of "] .. ItemColored(V.item)
 		end
 		filterText:SetText(filter or def.label)
 		clearFilter:SetShown(filter ~= nil)
@@ -622,18 +623,18 @@ function B.BuildView(parent)
 			end
 		end
 
-		list:Fill(rows, "No transactions in this period.", true)
+		list:Fill(rows, L["No transactions in this period."], true)
 
 		local first = B.FirstTime(g)
-		local parts = { format("%s records saved", G.Thousands(B.Count(g))) }
+		local parts = { format(L["%s records saved"], G.Thousands(B.Count(g))) }
 		if first then
-			parts[#parts + 1] = "since " .. G.DateShort(first)
+			parts[#parts + 1] = L["since "] .. G.DateShort(first)
 		end
 		if g.balance then
-			parts[#parts + 1] = "balance " .. G.Money(g.balance) .. " (" .. G.Ago(g.balanceT) .. ")"
+			parts[#parts + 1] = L["balance "] .. G.Money(g.balance) .. " (" .. G.Ago(g.balanceT) .. ")"
 		end
 		if B.received and B.received > 0 then
-			parts[#parts + 1] = format("%d received from the guild this session", B.received)
+			parts[#parts + 1] = format(L["%d received from the guild this session"], B.received)
 		end
 		status:SetText(table.concat(parts, " · "))
 	end

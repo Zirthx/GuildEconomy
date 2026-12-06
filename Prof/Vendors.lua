@@ -6,6 +6,7 @@
 --   V~objeto=precio=mapa=x=y=vendedor=zona;...   (x, y de 0 a 10000)
 
 local _, G = ...
+local L = G.L
 local P, W = G.Prof, G.W
 local H = P.handlers
 
@@ -137,28 +138,37 @@ function P.VendorInfo(item)
 	return db and db[item]
 end
 
+-- Zone name in my game's language (from the map), or the one saved by whoever recorded the vendor
+local function ZoneName(v)
+	local info = v.m and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(v.m)
+	if info and type(info.name) == "string" and info.name ~= "" then
+		return info.name
+	end
+	return v.z or "?"
+end
+
 function P.VendorText(item)
 	local v = P.VendorInfo(item)
 	if not v then
 		return nil
 	end
-	return format("%s (%s) · %s each", v.n or "?", v.z or "?", G.Money(v.p, true))
+	return format(L["%s (%s) · %s each"], v.n or "?", ZoneName(v), G.Money(v.p, true))
 end
 
 -- Pone una marca en el mapa en la posicion del vendedor
 function P.GuideToVendor(item)
 	local v = P.VendorInfo(item)
 	if not (v and v.m and v.x and v.y) then
-		return G.Print("That vendor's location is unknown: it is recorded when a guild member opens their window.")
+		return G.Print(L["That vendor's location is unknown: it is recorded when a guild member opens their window."])
 	end
 	if not (C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(v.m)) then
-		return G.Print("A waypoint can't be set on that map.")
+		return G.Print(L["A waypoint can't be set on that map."])
 	end
 	C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(v.m, v.x / 10000, v.y / 10000))
 	if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
 		C_SuperTrack.SetSuperTrackedUserWaypoint(true)
 	end
-	G.Print(format("Waypoint set: %s (%s).", v.n or "?", v.z or "?"))
+	G.Print(format(L["Waypoint set: %s (%s)."], v.n or "?", ZoneName(v)))
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -181,13 +191,13 @@ local function AddLines(tooltip, item)
 			if #list > max then
 				text = text .. format(" %s(+%d)|r", G.GREY, #list - max)
 			end
-			tooltip:AddLine(G.ACCENT .. "Crafted by:|r " .. text, 1, 1, 1, true)
+			tooltip:AddLine(G.ACCENT .. L["Crafted by:|r "] .. text, 1, 1, 1, true)
 		end
 	end
 	if G.opts.tooltipVendor then
 		local text = P.VendorText(item)
 		if text then
-			tooltip:AddLine(G.ACCENT .. "Sold by:|r " .. text, 1, 1, 1, true)
+			tooltip:AddLine(G.ACCENT .. L["Sold by:|r "] .. text, 1, 1, 1, true)
 		end
 	end
 end

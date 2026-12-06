@@ -30,6 +30,8 @@ function P.DB()
 	db.corder = db.corder or {}     -- [category] = position in the profession window
 	db.rord = db.rord or {}         -- [recipe] = position in the profession window
 	db.catSkill = db.catSkill or {} -- [skill] = true once the categories of that profession are known
+	db.catLoc = db.catLoc or {}     -- [category] = game language of its saved name ("enUS", "esES"...)
+	db.catSkillLoc = db.catSkillLoc or {} -- [skill] = language its category names are known in
 	db.all = db.all or {}
 	db.vendors = db.vendors or {}
 	db.cdRecipes = db.cdRecipes or {}
@@ -396,6 +398,96 @@ function P.RecipeCategory(rid)
 	return cat and db.cats[cat] or nil
 end
 
+----------------------------------------------------------------------------------------------------
+-- Camp workshops of WoW Forever (sharpening wheel, anvil, master forge...): recipes of the
+-- profession's "Camping" category. Value: profession skill needed to learn it.
+----------------------------------------------------------------------------------------------------
+
+P.STATIONS = {
+	[1230564] = 20, [1263005] = 140, [1263078] = 300, -- alchemy
+	[1230171] = 20, [1263041] = 140, [1263073] = 300, -- blacksmithing
+	[1230643] = 20, [1263056] = 140, [1263082] = 300, -- enchanting
+	[1230656] = 20, [1263034] = 140, [1263083] = 300, -- engineering
+	[1229705] = 20, [1262980] = 140, [1263070] = 300, -- herbalism
+	[1229432] = 20, [1263031] = 140, [1263079] = 300, -- leatherworking
+	[1230161] = 20, [1262975] = 140, [1263071] = 300, -- mining
+	[1229517] = 20, [1262985] = 140, [1262982] = 300, -- skinning
+	[1229504] = 20, [1263425] = 20, [1263032] = 140, [1263080] = 300, -- tailoring (banner: Horde, Alliance)
+	[1229737] = 1, [1283400] = 90, [1262978] = 140, [1291341] = 200, [1263067] = 300, -- cooking
+	[1230117] = 20, [1262996] = 140, [1263001] = 300, -- first aid
+}
+-- "Camping" categories seen in the game (any language), for workshops missing from the list above
+local CAMP_CATS = { [2489] = true, [2529] = true, [2535] = true, [2591] = true, [2714] = true, [2717] = true }
+
+local function IsCampCategory(db, cat)
+	local depth = 0
+	while cat and cat ~= 0 and depth < 6 do
+		if CAMP_CATS[cat] then
+			return true
+		end
+		local name = db.cats[cat]
+		if name and (name:lower():find("camp", 1, true) or name:find("Лагер", 1, true) or name:find("лагер", 1, true)) then
+			return true
+		end
+		cat = db.cparent[cat]
+		depth = depth + 1
+	end
+	return false
+end
+
+function P.IsStation(rid)
+	if P.STATIONS[rid] then
+		return true
+	end
+	local db = P.DB()
+	return db ~= nil and IsCampCategory(db, db.rcat[rid])
+end
+
+-- Skill needed to learn a workshop (nil if unknown)
+function P.StationLevel(rid)
+	return P.STATIONS[rid]
+end
+
+local function ByLevel(a, b)
+	local x, y = P.StationLevel(a) or 0, P.StationLevel(b) or 0
+	if x ~= y then
+		return x < y
+	end
+	return a < b
+end
+
+-- Workshops among a profession's learned recipes, from the basic one to the best
+function P.StationsOf(p)
+	local out = {}
+	for rid in pairs(p and p.recipes or {}) do
+		if P.IsStation(rid) then
+			out[#out + 1] = rid
+		end
+	end
+	table.sort(out, ByLevel)
+	return out
+end
+
+-- Workshops of a profession in the guild: { { rid, crafters = { key, ... } }, ... }
+function P.GuildStations(skill)
+	local g, byRid, out = P.Guild(), {}, {}
+	for key, m in pairs(g and g.members or {}) do
+		local p = m.profs and m.profs[skill]
+		for _, rid in ipairs(P.StationsOf(p)) do
+			if not byRid[rid] then
+				byRid[rid] = { rid = rid, crafters = {} }
+				out[#out + 1] = byRid[rid]
+			end
+			table.insert(byRid[rid].crafters, key)
+		end
+	end
+	table.sort(out, function(a, b) return ByLevel(a.rid, b.rid) end)
+	for _, e in ipairs(out) do
+		P.SortCrafters(e.crafters)
+	end
+	return out
+end
+
 -- Categories of a recipe from the top one down to its own: { { id, name, order }, ... }
 -- (empty when unknown)
 function P.CategoryPath(rid)
@@ -403,6 +495,10 @@ function P.CategoryPath(rid)
 	local path = {}
 	local cat, depth = db and db.rcat[rid], 0
 	while cat and cat ~= 0 and depth < 6 do
+		-- a name in another language: try to get it in mine from my own game first
+		if db.catLoc[cat] ~= G.LOCALE then
+			P.LocalCategoryName(cat)
+		end
 		local name = db.cats[cat]
 		if not name then
 			break
@@ -414,9 +510,23 @@ function P.CategoryPath(rid)
 	return path
 end
 
--- Categories used by a profession's full recipe list, to share them:
--- { "cat:parent:order:name", ... } (numbers in base 36)
-function P.CategoryEntries(skill)
+-- Language of a saved category name. Names saved before languages were recorded came from my
+-- own game when the profession is mine; otherwise their language is unknown.
+function P.CategoryLocale(cat, skill)
+	local db = P.DB()
+	local loc = db and db.catLoc[cat]
+	if loc then
+		return loc
+	end
+	local all = db and skill and db.all[skill]
+	return (all and all.mine) and G.LOCALE or nil
+end
+
+-- Categories used by a profession's full recipe list, to share them, with their names in the
+-- language `loc` (default: my game's): { "@loc", "cat:parent:order:name", ... } (numbers in base 36).
+-- Returns an empty list when no name is known in that language.
+function P.CategoryEntries(skill, loc)
+	loc = loc or G.LOCALE
 	local db = P.DB()
 	local all = db and db.all[skill]
 	local seen, out = {}, {}
@@ -424,13 +534,16 @@ function P.CategoryEntries(skill)
 		local depth = 0
 		while cat and cat ~= 0 and not seen[cat] and depth < 6 do
 			seen[cat] = true
-			if db.cats[cat] then
+			if db.cats[cat] and P.CategoryLocale(cat, skill) == loc then
 				out[#out + 1] = table.concat({ G.B36(cat), G.B36(db.cparent[cat] or 0), G.B36(db.corder[cat] or 9999),
 					G.Clean(db.cats[cat]) }, ":")
 			end
 			cat = db.cparent[cat]
 			depth = depth + 1
 		end
+	end
+	if #out > 0 then
+		table.insert(out, 1, "@" .. loc)
 	end
 	return out
 end
@@ -646,6 +759,24 @@ local function CategoryInfo(cat)
 	return nil
 end
 
+-- Asks my own game for a category's name, so it is shown in my language. The game may only know
+-- the categories of a profession that has been open in this session: each one is tried once.
+local localTried = {}
+function P.LocalCategoryName(cat)
+	if localTried[cat] then
+		return nil
+	end
+	localTried[cat] = true
+	local info = CategoryInfo(cat)
+	local db = P.DB()
+	if not (info and db) then
+		return nil
+	end
+	db.cats[cat] = info.name
+	db.catLoc[cat] = G.LOCALE
+	return info.name
+end
+
 -- Saves a category and its parents as the profession window shows them (name, parent, order).
 -- nextOrder() gives a position by first appearance when the client has no uiOrder.
 local function RecordCategory(db, cat, seen, nextOrder)
@@ -658,6 +789,7 @@ local function RecordCategory(db, cat, seen, nextOrder)
 		end
 		local parent = tonumber(info.parentCategoryID)
 		db.cats[cat] = info.name
+		db.catLoc[cat] = G.LOCALE
 		db.cparent[cat] = (parent and parent ~= 0 and parent ~= cat) and parent or nil
 		db.corder[cat] = tonumber(info.uiOrder) or nextOrder()
 		cat = db.cparent[cat]
@@ -737,6 +869,7 @@ function P.ScanTradeSkill()
 	for skill, list in pairs(all) do
 		P.SetAllRecipes(skill, list, true)
 		db.catSkill[skill] = true
+		db.catSkillLoc[skill] = G.LOCALE
 	end
 
 	local changed, opened, n = false, nil, 0

@@ -6,6 +6,7 @@
 --   CD~id=listoA,id=listoA   (0 = listo; id negativo = objeto, p. ej. el salero)
 
 local _, G = ...
+local L = G.L
 local P, W = G.Prof, G.W
 local H = P.handlers
 
@@ -220,7 +221,7 @@ local function CheckReminders()
 			local k = key .. "|" .. id
 			if at > 0 and at <= now and reminded[k] ~= at then
 				reminded[k] = at
-				local text = format("Cooldown ready: %s (%s)", P.CooldownName(id), key)
+				local text = format(L["Cooldown ready: %s (%s)"], P.CooldownName(id), key)
 				G.Print(text)
 				if RaidNotice_AddMessage and RaidWarningFrame then
 					RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo and ChatTypeInfo.RAID_WARNING or { r = 1, g = 0.5, b = 0 })
@@ -267,19 +268,19 @@ local function InitRow(b, e)
 	b.text:SetText(format("%s  %s%s|r  %s", P.Colored(e.key), G.GREY, P.CooldownName(e.id),
 		online and G.ONLINE or ""))
 	if e.left == 0 then
-		b.sub:SetText(G.GREEN .. "Ready|r")
+		b.sub:SetText(G.GREEN .. L["Ready|r"])
 	else
-		b.sub:SetText(G.Duration(e.left) .. G.GREY .. "  (" .. date("%m/%d %H:%M", e.at) .. ")|r")
+		b.sub:SetText(G.Duration(e.left) .. G.GREY .. "  (" .. date(L["%m/%d %H:%M"], e.at) .. ")|r")
 	end
 	b:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then
 			return W.Menu(b, function(_, root)
 				root:CreateTitle(P.CooldownName(e.id))
 				if online and not P.IsMine(e.key) then
-					root:CreateButton("Whisper " .. online, function() W.Whisper(online) end)
+					root:CreateButton(L["Whisper "] .. online, function() W.Whisper(online) end)
 				end
 				if e.id > 0 and not P.IsMine(e.key) then
-					root:CreateButton("Order it...", function() P.OpenOrderDialog(e.id, e.key) end)
+					root:CreateButton(L["Order it..."], function() P.OpenOrderDialog(e.id, e.key) end)
 				end
 			end)
 		end
@@ -290,30 +291,30 @@ local function InitRow(b, e)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(P.CooldownName(e.id))
-		GameTooltip:AddDoubleLine("Crafter", P.Colored(e.key), 0.8, 0.8, 0.8)
+		GameTooltip:AddDoubleLine(L["Crafter"], P.Colored(e.key), 0.8, 0.8, 0.8)
 		if e.left == 0 then
-			GameTooltip:AddLine("Ready to use", 0.25, 1, 0.25)
+			GameTooltip:AddLine(L["Ready to use"], 0.25, 1, 0.25)
 		else
-			GameTooltip:AddDoubleLine("Ready on", G.DateTime(e.at), 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Ready on"], G.DateTime(e.at), 0.8, 0.8, 0.8, 1, 1, 1)
 		end
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("Click: whisper. Right-click: order it.", 0, 1, 0)
+		GameTooltip:AddLine(L["Click: whisper. Right-click: order it."], 0, 1, 0)
 		GameTooltip:Show()
 	end)
 end
 
 local function Refresh()
 	if list and list:IsVisible() then
-		list:Fill(Rows(), "No cooldowns known.\nEach member needs Guild Economy and to open their professions once.", true)
+		list:Fill(Rows(), L["No cooldowns known.\nEach member needs Guild Economy and to open their professions once."], true)
 	end
 end
 P.RefreshCooldowns = Refresh
 
 function P.BuildCooldownsPage(page)
-	local box = W.Box(page, "Guild crafting cooldowns")
+	local box = W.Box(page, L["Guild crafting cooldowns"])
 	box:SetPoint("TOPLEFT", 0, -30)
 	box:SetPoint("BOTTOMRIGHT")
-	local check = W.Check(page, "Transmutes only")
+	local check = W.Check(page, L["Transmutes only"])
 	check:SetPoint("TOPLEFT", 4, -2)
 	check:SetScript("OnClick", function(self)
 		onlyTransmutes = self:GetChecked() and true or false

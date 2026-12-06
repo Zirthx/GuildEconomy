@@ -2,10 +2,12 @@
 
 Guild addon for **WoW Forever**: professions, crafting orders, cooldowns and guild bank statistics, all in a tab of the Guild window.
 
+Available in **English** and **Spanish**: it follows the language of your game.
+
 ## Installation
 
 1. Close the game.
-2. Unzip `GuildEconomy-x.y.z.zip` into `World of Warcraft\_forever_\Interface\AddOns\`, so you get `AddOns\GuildEconomy\GuildEconomy.toc`.
+2. Unzip `GuildEconomy-x.y.z-forever.zip` into `World of Warcraft\_forever_\Interface\AddOns\`, so you get `AddOns\GuildEconomy\GuildEconomy.toc`.
 3. Start the game and make sure **Guild Economy** is enabled in the AddOns list on the character screen.
 4. Open the Guild window (J) and click the gold coin tab on the right, or type `/ge`.
 
@@ -15,6 +17,7 @@ Every guild member who wants to share data needs the addon. Each member should o
 
 **Professions** (side tab in the Guild window, or a large window with `/gelarge`)
 - Professions, crafters and recipes of the whole guild, with search, online filter and categories.
+- Camp workshops of each crafter, and who has each one in the guild.
 - Recipe details: reagents (what you have and where they are sold) and who can craft it.
 - "Missing": recipes nobody in the guild has learned yet.
 - Shift-click a crafter to link their profession.
@@ -59,6 +62,12 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.4.0**
+- Spanish translation: the addon follows the language of your game (English otherwise). Dates use day/month in Spanish.
+- Profession categories of other members now arrive reliably, and in your game's language when someone in the guild has them in it.
+- Camp workshops (sharpening wheel, anvil, master forge…): icons next to each crafter, and who has each one in the profession tooltip.
+- Vendor zones are shown in your game's language.
 
 **0.3.2**
 - First public release.

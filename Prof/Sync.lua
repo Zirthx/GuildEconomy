@@ -12,10 +12,12 @@
 --   L~skill~enlace                              enlace de mi profesion
 --   A~alter,alter                               mis otros personajes en la hermandad
 --   AQ~skill / AL~skill~i~n~id.cat,...          lista completa de recetas de una profesion
---   AC~skill~i~n~cat:parent:order:name,...      its categories, as the profession window shows them
+--   AC~skill~i~n~@lang,cat:parent:order:name,...  its categories, as the profession window shows them
+--   CQ~skill~lang                               asks only for those categories, in a game language
 --   (pedidos, cooldowns y vendedores: ver Orders.lua, Cooldowns.lua y Vendors.lua)
 
 local _, G = ...
+local L = G.L
 local P = G.Prof
 
 local PREFIX, SEP, PROTO = "GuildEconomyP", "~", "2"
@@ -253,7 +255,7 @@ H.H = function(sender, proto, ver, class, want, skills)
 		end
 		if count >= 2 then
 			P.newestSeen = ver
-			G.Print(format("%sA newer version of Guild Economy is available (%s)|r; you have %s.", G.ORANGE, ver, G.VERSION))
+			G.Print(format(L["%sA newer version of Guild Economy is available (%s)|r; you have %s."], G.ORANGE, ver, G.VERSION))
 		end
 	end
 	if want == "1" then
@@ -282,22 +284,63 @@ H.P = function(sender, skill, rank, max, hash, ts, icon, spec)
 		Request(sender, skill, hash)
 	end
 	-- lista completa de la profesion: si aun no la tengo, se la pido a quien la tiene
-	-- (also when its categories are still unknown, to show it organised as in the game)
+	-- (it comes with its categories). If I have the list but not the category names in my game's
+	-- language, only those are asked for: any member who has them in that language can answer.
 	local db = P.DB()
-	local function Need()
-		return not db.all[skill] or not db.catSkill[skill]
-	end
-	if db and Need() then
-		local k = "AQ" .. skill
-		if not SentRecently(k, 300) then
+	local mine = db and db.all[skill] and db.all[skill].mine
+	if db and not db.all[skill] then
+		if not SentRecently("AQ" .. skill, 300) then
 			C_Timer.After(2 + random() * 4, function()
-				if Need() then
+				if not db.all[skill] then
+					Send("AQ", skill)
+				end
+			end)
+		end
+	elseif db and not mine and db.catSkillLoc[skill] ~= G.LOCALE then
+		if not SentRecently("CQ" .. skill, db.catSkill[skill] and 300 or 120) then
+			C_Timer.After(2 + random() * 4, function()
+				if db.catSkillLoc[skill] ~= G.LOCALE then
+					Send("CQ", skill, G.LOCALE)
+				end
+			end)
+		end
+		-- 0.3.2 doesn't know CQ: it sends the categories with the full list instead
+		if not db.catSkill[skill] and not SentRecently("AQ" .. skill, 300) then
+			C_Timer.After(10 + random() * 5, function()
+				if not db.catSkill[skill] then
 					Send("AQ", skill)
 				end
 			end)
 		end
 	end
 	G.Notify("ProfDataChanged")
+end
+
+-- Someone asks for the category names of a profession in a language ("enUS", "esES"...):
+-- answered by whoever has them in that language, after a random wait that is cancelled if
+-- another member sends them first
+H.CQ = function(_, skill, loc)
+	skill = tonumber(skill)
+	loc = (type(loc) == "string" and loc:match("^%a%a%a%a$")) and loc or G.LOCALE
+	local db = P.DB()
+	if not (skill and db and db.all[skill]) or #P.CategoryEntries(skill, loc) == 0 then
+		return
+	end
+	local k = "AC" .. skill .. loc
+	if lastSent[k] and GetTime() - lastSent[k] < 60 then
+		return
+	end
+	local stamp = GetTime()
+	lastSent[k .. "wait"] = stamp
+	C_Timer.After(1 + random() * 6, function()
+		if lastSent[k .. "wait"] ~= stamp or SentRecently(k, 60) then
+			return
+		end
+		local cats = P.CategoryEntries(skill, loc)
+		if #cats > 0 then
+			P.SendChunks("BULK", "AC" .. SEP .. skill, cats)
+		end
+	end)
 end
 
 H.Q = function(_, owner, skill, hash)
@@ -409,12 +452,14 @@ H.AQ = function(_, skill)
 		P.SendChunks("BULK", "AL" .. SEP .. skill, items)
 		local cats = P.CategoryEntries(skill)
 		if #cats > 0 then
+			lastSent["AC" .. skill .. G.LOCALE] = GetTime()
 			P.SendChunks("BULK", "AC" .. SEP .. skill, cats)
 		end
 	end)
 end
 
--- Categories of a profession: "cat:parent:order:name" (numbers in base 36)
+-- Categories of a profession: "@language" then "cat:parent:order:name" (numbers in base 36).
+-- (0.3.2 sends them without the language)
 H.AC = function(sender, skill, i, n, data)
 	skill = tonumber(skill)
 	if not skill then
@@ -425,22 +470,39 @@ H.AC = function(sender, skill, i, n, data)
 	if not (list and db) then
 		return
 	end
+	local loc
+	for _, s in ipairs(list) do
+		loc = s:match("^@(%a%a%a%a)$")
+		if loc then
+			break
+		end
+	end
+	local key = "AC" .. skill .. (loc or "?")
+	lastSent[key .. "wait"] = nil -- someone else has already sent them in this language
+	lastSent[key] = GetTime()
 	if db.all[skill] and db.all[skill].mine then
 		return -- my own client read this profession: its data wins
 	end
-	local count = 0
+	local same, count = loc == G.LOCALE, 0
 	for _, s in ipairs(list) do
 		local c, p, o, name = s:match("^([0-9a-z]+):([0-9a-z]+):([0-9a-z]+):(.+)$")
 		c, p, o, name = G.FromB36(c), G.FromB36(p), G.FromB36(o), G.Safe(name, 48)
 		if c and c > 0 and p and o and name ~= "" and count < 200 then
 			count = count + 1
-			db.cats[c] = name
+			-- a name in my language always wins; one in another language only fills a gap
+			if same or not db.cats[c] or db.catLoc[c] ~= G.LOCALE then
+				db.cats[c] = name
+				db.catLoc[c] = loc
+			end
 			db.cparent[c] = (p > 0 and p ~= c) and p or nil
 			db.corder[c] = o
 		end
 	end
 	if count > 0 then
 		db.catSkill[skill] = true
+		if same then
+			db.catSkillLoc[skill] = loc
+		end
 		G.Notify("ProfDataChanged")
 	end
 end
@@ -513,6 +575,12 @@ end
 function P.SyncNow()
 	if not P.started then
 		return false
+	end
+	-- a manual sync asks again right away for missing recipe lists and category names
+	for k in pairs(lastSent) do
+		if k:match("^AQ%d") or k:match("^CQ%d") then
+			lastSent[k] = nil
+		end
 	end
 	P.SayHello(true)
 	G.Notify("SyncRequested")

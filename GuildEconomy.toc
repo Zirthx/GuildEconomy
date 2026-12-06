@@ -1,8 +1,10 @@
 ## Interface: 16001
 ## Title: |cff4ddbd1Guild Economy|r
 ## Notes: Guild professions, crafting orders, cooldowns and guild bank statistics, in a tab of the Guild window.
+## Notes-esES: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en una pestaña de la ventana de hermandad.
+## Notes-esMX: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en una pestaña de la ventana de hermandad.
 ## Author: Zirthx
-## Version: 0.3.2
+## Version: 0.4.0
 ## X-License: MIT
 ## IconTexture: Interface\Icons\INV_Misc_Note_02
 ## SavedVariables: GuildEconomyDB
@@ -10,6 +12,7 @@
 ## AddonCompartmentFuncOnEnter: GuildEconomy_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: GuildEconomy_OnAddonCompartmentLeave
 
+Core\Locale.lua
 Core\Init.lua
 Core\Roster.lua
 Core\Comm.lua
