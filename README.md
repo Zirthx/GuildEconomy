@@ -61,27 +61,7 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 ## Changes
 
 **0.3.2**
-- Recipe lists are organised as in the game's profession window: its categories and subcategories, in the game's order, collapsible. The categories are shared with the guild, so this also works for professions you don't have.
-- The category filter shows the categories in the same order, with their subcategories.
-
-**0.3.1** (security)
-- Everything received from other members is validated and cleaned: no colour, texture or link codes, limited lengths, only known values.
-- The "newer version" notice needs two different members to report it, and only accepts version numbers.
-- New option in *Options > AddOns > Guild Economy* to accept shared bank history only from some guild ranks (default: anyone in the guild); `/gestatus` shows who sent the records you have.
-- Limits: shared bank history only for the last 60 days and with size caps, at most 20 open orders per customer, 30 cooldowns per member, 20 vendors per message, and a per-member message rate limit.
-- Unfinished multi-part messages expire and are capped.
-
-**0.3.0**
-- Interface fully in English.
-- New look: flat dark style with a teal accent, in the Guild window and in the large window.
-- Icon buttons for the large window, sync and options.
-- Fixed the guild chat showing through the panel inside the Guild window, and the coin tab disappearing.
-- "Place order" button in the recipe details; the order window grows with the materials list.
-- Guild bank: green bar showing each member's contribution.
-- Commands renamed to `/ge...`.
-
-**0.2.0**
-- First version: professions, orders, cooldowns, vendors, auction house / mail / trade helpers and guild bank statistics.
+- First public release.
 
 ## License
 
