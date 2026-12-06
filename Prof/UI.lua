@@ -453,8 +453,86 @@ local function RecipeMenu(owner, rid)
 	end)
 end
 
+-- Row heights of the recipe column: the recipe details use big icons, as in the profession window
+local TITLE_ICON, REAGENT_ICON = 40, 32
+local function RecipeRowHeight(e)
+	if e.kind == "title" then
+		return TITLE_ICON + 12
+	elseif e.kind == "reagent" then
+		return REAGENT_ICON + 6
+	end
+	return 20
+end
+
+local function QualityColor(item)
+	local q = item and item > 0 and C_Item.GetItemQualityByID(item)
+	local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+	if c then
+		return c.r, c.g, c.b
+	end
+	return 0.6, 0.6, 0.6
+end
+
+-- Rows are reused for every kind of entry: big-icon parts are created once and reset each time
+local function ResetRecipeRow(b)
+	if not b.slot then
+		-- dark square behind the icon, border in the item's quality colour, count over the icon
+		b.slot = b:CreateTexture(nil, "BACKGROUND", nil, 1)
+		b.slot:SetColorTexture(0, 0, 0, 0.55)
+		b.border = b:CreateTexture(nil, "OVERLAY")
+		if not b.border:SetTexture("Interface\\Common\\WhiteIconFrame") then
+			b.border.missing = true
+		end
+		b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+		b.count:SetJustifyH("RIGHT")
+		b.line2 = W.Text(b, "GameFontDisableSmall")
+		b.line2:SetWordWrap(false)
+	end
+	b.slot:Hide()
+	b.border:Hide()
+	b.count:SetText("")
+	b.count:Hide()
+	b.line2:SetText("")
+	b.line2:Hide()
+	b.icon:SetSize(16, 16)
+	b.icon:ClearAllPoints()
+	b.icon:SetPoint("LEFT", 4, 0)
+	b.text:ClearAllPoints()
+	b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+	b.text:SetPoint("RIGHT", b.sub, "LEFT", -6, 0)
+	b.sub:SetText("")
+end
+
+-- Big icon in its slot, with the text in two lines next to it
+local function BigIcon(b, size, texture, item)
+	b.icon:SetSize(size, size)
+	b.icon:ClearAllPoints()
+	b.icon:SetPoint("LEFT", 6, 0)
+	b.icon:SetTexture(texture)
+	b.slot:ClearAllPoints()
+	b.slot:SetPoint("TOPLEFT", b.icon, -1, 1)
+	b.slot:SetPoint("BOTTOMRIGHT", b.icon, 1, -1)
+	b.slot:Show()
+	if not b.border.missing then
+		b.border:ClearAllPoints()
+		b.border:SetAllPoints(b.icon)
+		b.border:SetVertexColor(QualityColor(item))
+		b.border:Show()
+	end
+	b.count:ClearAllPoints()
+	b.count:SetPoint("BOTTOMRIGHT", b.icon, -2, 2)
+	b.text:ClearAllPoints()
+	b.text:SetPoint("BOTTOMLEFT", b.icon, "RIGHT", 8, 1)
+	b.text:SetPoint("RIGHT", b.sub, "LEFT", -6, 0)
+	b.line2:ClearAllPoints()
+	b.line2:SetPoint("TOPLEFT", b.icon, "RIGHT", 8, -2)
+	b.line2:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+	b.line2:Show()
+end
+
 local function InitRecipeRow(b, e)
 	W.Row(b, 16)
+	ResetRecipeRow(b)
 	b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	b.sel:Hide()
 	b.text:SetFontObject("GameFontHighlightSmall")
@@ -481,10 +559,16 @@ local function InitRecipeRow(b, e)
 	end
 
 	if e.kind == "title" then
-		b.icon:SetTexture(P.RecipeIcon(e.rid))
-		b.text:SetFontObject("GameFontNormal")
+		local item = P.RecipeOutput(e.rid)
+		BigIcon(b, TITLE_ICON, P.RecipeIcon(e.rid), item)
+		b.text:SetFontObject("GameFontNormalLarge")
 		b.text:SetText(P.RecipeColored(e.rid))
-		b.sub:SetText(G.GREY .. (P.RecipeCategory(e.rid) or "") .. "|r")
+		b.line2:SetText(P.RecipeCategory(e.rid) or "")
+		local yield = P.RecipeYield(e.rid)
+		if yield > 1 then
+			b.count:SetText(yield)
+			b.count:Show()
+		end
 		b:SetScript("OnEnter", function(self) RecipeTooltip(self, e.rid) end)
 		b:SetScript("OnClick", function()
 			if IsModifiedClick("CHATLINK") then
@@ -504,9 +588,12 @@ local function InitRecipeRow(b, e)
 	if e.kind == "reagent" then
 		local have = C_Item.GetItemCount(e.item, true) or 0
 		local vendor = P.VendorInfo(e.item)
-		b.icon:SetTexture(C_Item.GetItemIconByID(e.item) or 134400)
-		b.text:SetText(P.QualityHex(e.item) .. P.ItemName(e.item) .. "|r" .. (vendor and (G.GREY .. L["  · vendor|r"]) or ""))
-		b.sub:SetText((have >= e.qty and G.GREEN or G.RED) .. have .. "|r / " .. e.qty)
+		BigIcon(b, REAGENT_ICON, C_Item.GetItemIconByID(e.item) or 134400, e.item)
+		b.text:SetText(P.QualityHex(e.item) .. P.ItemName(e.item) .. "|r")
+		-- as in the profession window: what I have / what is needed, over the icon
+		b.count:SetText((have >= e.qty and "|cffffffff" or G.RED) .. have .. "/" .. e.qty .. "|r")
+		b.count:Show()
+		b.line2:SetText(vendor and P.VendorText(e.item) or "")
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetItemByID(e.item)
@@ -707,7 +794,7 @@ local function BuildProfsPage(page)
 	colRecipes:SetPoint("TOPLEFT", colMembers, "TOPRIGHT", 4, 0)
 	colRecipes:SetPoint("BOTTOMRIGHT", 0, 0)
 	colRecipes.title:SetPoint("RIGHT", -190, 0)
-	recipeList = W.List(colRecipes, 20, InitRecipeRow)
+	recipeList = W.List(colRecipes, RecipeRowHeight, InitRecipeRow)
 
 	missingBtn = W.Button(colRecipes, L["Missing"], 70, 20)
 	missingBtn:SetPoint("TOPRIGHT", -6, -4)

@@ -63,6 +63,9 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
+**0.4.1**
+- Recipe details in the style of the profession window: big recipe icon with its quality border, and reagents in slots with what you have / what is needed over the icon and where they are sold.
+
 **0.4.0**
 - Spanish translation: the addon follows the language of your game (English otherwise). Dates use day/month in Spanish.
 - Profession categories of other members now arrive reliably, and in your game's language when someone in the guild has them in it.
