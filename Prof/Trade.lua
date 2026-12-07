@@ -15,25 +15,35 @@ local SLOTS = MAX_TRADABLE_ITEMS or 6 -- la septima ranura ("no se comerciara") 
 local panel, partner
 local given = {} -- pedidos entregados en este comercio
 
-local tradeTarget = {
-	alive = function() return TradeFrame and TradeFrame:IsShown() end,
-	free = function()
-		for i = 1, SLOTS do
-			if not GetTradePlayerItemInfo(i) then
-				return i
-			end
-		end
-	end,
-	put = function(i) ClickTradeButton(i) end,
-}
-
-local function Partner()
-	local guid = UnitGUID("npc")
-	if G.ok(guid) and guid and G.byGuid[guid] then
-		return G.byGuid[guid]
+-- Destination for the item mover (Market.lua): my side of the trade window
+local tradeDest = {}
+function tradeDest.IsOpen()
+	return TradeFrame ~= nil and TradeFrame:IsShown()
+end
+function tradeDest.FreeSlot()
+	local slot = 1
+	while slot <= SLOTS and GetTradePlayerItemInfo(slot) do
+		slot = slot + 1
 	end
-	local name = UnitName("npc")
-	return G.ok(name) and name or nil
+	return slot <= SLOTS and slot or nil
+end
+function tradeDest.Drop(slot)
+	ClickTradeButton(slot)
+end
+
+-- Who is on the other side of the trade: their full name from the guild roster, or else the name
+-- the game shows
+local function TradingWith()
+	local guid = UnitGUID("npc")
+	local key = G.ok(guid) and guid and G.byGuid[guid]
+	if key then
+		return key
+	end
+	local shown = UnitName("npc")
+	if G.ok(shown) and shown then
+		return shown
+	end
+	return nil
 end
 
 local function Give(h)
@@ -43,9 +53,9 @@ local function Give(h)
 		slots = slots + math.ceil(e[2] / math.max(1, stack))
 	end
 	if slots > SLOTS then
-		G.Print(L["Trade only has 6 slots: do a second trade for the rest."])
+		G.Print(L["Six items per trade at most: the rest goes in another trade."])
 	end
-	P.PlaceItems(h.items, tradeTarget, function(okay, msg)
+	P.PlaceItems(h.items, tradeDest, function(okay, msg)
 		if okay then
 			if h.kind == "deliver" then
 				given[h.order.id] = h.order
@@ -58,29 +68,16 @@ local function Give(h)
 end
 
 local function InitRow(b, h)
-	W.Row(b, 26)
-	W.HideRowButtons(b)
-	b.icon:SetTexture(P.RecipeIcon(h.order.rid))
-	b.text:SetText(P.OrderLabel(h.order) .. "\n" .. G.GREY
-		.. (h.kind == "deliver" and L["Deliver the crafted items"] or L["Give the materials"]) .. "|r")
-	b.sub:SetText("")
-	local btn = W.RowButton(b, "give", L["Give"], 60)
-	btn:SetPoint("BOTTOMRIGHT", -4, 3)
+	local btn = W.ActionRow(b, L["Put in trade"])
+	b.slot:Set(P.RecipeIcon(h.order.rid))
+	b.title:SetText(P.OrderLabel(h.order))
+	b.line:SetText(P.HandoffLine(h))
 	btn:SetScript("OnClick", function() Give(h) end)
 	b:SetScript("OnClick", nil)
 	b:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(P.OrderLabel(h.order))
-		GameTooltip:AddLine(h.kind == "deliver"
-			and L["Give: puts the crafted items in the trade. When it completes, the order is marked as done."]
-			or L["Give: puts the order's materials in the trade. You accept it."], 1, 1, 1, true)
-		GameTooltip:AddLine(" ")
-		for _, e in ipairs(h.items) do
-			local have = P.BagCount(e[1])
-			GameTooltip:AddDoubleLine(W.IconText(C_Item.GetItemIconByID(e[1]), P.ItemName(e[1])),
-				(have >= e[2] and G.GREEN or G.RED) .. have .. "|r / " .. e[2], 1, 1, 1, 1, 1, 1)
-		end
-		GameTooltip:Show()
+		P.HandoffTooltip(self, h, h.kind == "deliver"
+			and L["Put in trade: moves the crafted items into the trade window. Once the trade goes through, the order is done."]
+			or L["Put in trade: moves the order's materials into the trade window. Accepting is up to you."])
 	end)
 end
 
@@ -93,19 +90,20 @@ local function Refresh()
 		panel:Hide()
 		return
 	end
-	panel.list:Fill(list)
+	W.SetWindowTitle(panel, format(L["Orders with %s"], P.Colored(partner)))
+	panel:SetInfo(L["Put each order in the trade with one click."])
+	panel:Fill(list)
 	panel:Show()
 end
 
 G.On("TRADE_SHOW", function()
 	given = {}
-	partner = Partner()
+	partner = TradingWith()
 	if not (P.started and partner and TradeFrame) then
 		return
 	end
 	if not panel then
-		panel = W.SidePanel(TradeFrame, L["Orders"], 280)
-		panel:SetHeight(220)
+		panel = W.SidePanel(TradeFrame, L["Orders"], 310)
 		panel.initRow = InitRow
 	end
 	Refresh()
@@ -126,10 +124,17 @@ G.On("UI_INFO_MESSAGE", function(_, msg)
 	for _, o in pairs(given) do
 		if P.OrderActive(o) then
 			P.SetOrderStatus(o, "d")
-			G.Print(format(L["Order delivered to %s and marked as done."], P.Colored(o.customer)))
+			G.Print(format(L["Delivered to %s: the order is now done."], P.Colored(o.customer)))
 		end
 	end
 	given = {}
 end)
 
 G.Listen("OrdersChanged", Refresh)
+-- names of items the game didn't have yet: painted again once they arrive
+local refreshSoon = G.Debounce(0.3, Refresh)
+G.On("GET_ITEM_INFO_RECEIVED", function()
+	if panel and panel:IsShown() then
+		refreshSoon()
+	end
+end)

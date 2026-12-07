@@ -155,6 +155,7 @@ end
 local isOpen = false
 local reading = false
 local tries = 0
+local moneyPending = false -- the balance changed and the money log was asked for (see GUILDBANK_UPDATE_MONEY)
 
 function B.IsOpen()
 	return isOpen
@@ -252,9 +253,13 @@ function B.ReadLogs()
 	local addedItems = B.Merge(g.items, items, "items")
 	reading = false
 	G.Notify("BankScanState")
+	local balanceWaiting = moneyPending
+	moneyPending = false
 	if #addedMoney + #addedItems > 0 then
 		G.Notify("BankChanged")
 		G.Notify("BankLocalRecords", addedMoney, addedItems)
+	elseif balanceWaiting then
+		G.Notify("BankChanged") -- the new balance, held back until the log was read
 	end
 end
 
@@ -285,26 +290,47 @@ local function Closed()
 	G.Notify("BankScanState")
 end
 
-G.On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(kind)
-	if Enum.PlayerInteractionType and kind == Enum.PlayerInteractionType.GuildBanker then
-		Opened()
+-- The bank window opening/closing arrives as its own events and, on newer clients, as an
+-- "interaction" with the guild banker: both lead to the same place.
+local BANKER = Enum.PlayerInteractionType and Enum.PlayerInteractionType.GuildBanker
+local function OnlyForBanker(action)
+	return function(interaction)
+		if BANKER ~= nil and interaction == BANKER then
+			action()
+		end
 	end
-end)
-G.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(kind)
-	if Enum.PlayerInteractionType and kind == Enum.PlayerInteractionType.GuildBanker then
-		Closed()
-	end
-end)
-G.On("GUILDBANKFRAME_OPENED", Opened)
-G.On("GUILDBANKFRAME_CLOSED", Closed)
+end
+
+for event, action in pairs({
+	GUILDBANKFRAME_OPENED = Opened,
+	GUILDBANKFRAME_CLOSED = Closed,
+	PLAYER_INTERACTION_MANAGER_FRAME_SHOW = OnlyForBanker(Opened),
+	PLAYER_INTERACTION_MANAGER_FRAME_HIDE = OnlyForBanker(Closed),
+}) do
+	G.On(event, action)
+end
 G.On("GUILDBANKLOG_UPDATE", function()
 	if isOpen then
 		readSoon()
 	end
 end)
+-- Gold put in or taken out with the bank open: the balance changes at once, but the movement only
+-- shows in the money log once it is asked for again. The log is asked for right away and the page
+-- is told once it has been read, so the balance, the totals and the chart change together (after
+-- 3 s it is told anyway, in case the log doesn't answer).
 G.On("GUILDBANK_UPDATE_MONEY", function()
 	NoteBalance()
-	G.Notify("BankChanged")
+	if not isOpen then
+		return G.Notify("BankChanged")
+	end
+	moneyPending = true
+	QueryGuildBankLog(MoneyLogId())
+	C_Timer.After(3, function()
+		if moneyPending then
+			moneyPending = false
+			G.Notify("BankChanged")
+		end
+	end)
 end)
 
 ----------------------------------------------------------------------------------------------------
@@ -340,8 +366,27 @@ end
 -- Estadisticas
 ----------------------------------------------------------------------------------------------------
 
+-- Totals go through the whole history, and the Home and Bank pages (and the member search, on every
+-- key) ask for them often: the result is kept until the history changes, an option changes, or a
+-- minute passes (the period window moves with time)
+local aggCache, aggVersion = {}, 0
+G.Listen("BankChanged", function() aggVersion = aggVersion + 1 end)
+G.Listen("OptionChanged", function() aggVersion = aggVersion + 1 end)
+
+local Compute
 -- days = 0: todo el historial
 function B.Aggregate(g, days)
+	local stamp = table.concat({ tostring(g), aggVersion, #g.money, #g.items, floor(G.Now() / 60) }, ":")
+	local hit = aggCache[days or 0]
+	if hit and hit.stamp == stamp then
+		return hit.A
+	end
+	local A = Compute(g, days)
+	aggCache[days or 0] = { stamp = stamp, A = A }
+	return A
+end
+
+function Compute(g, days)
 	local since = (days and days > 0) and (G.Now() - days * 86400) or 0
 	local group = G.opts.bankGroupAlts
 	local A = {
@@ -433,6 +478,36 @@ function B.Activity(g, days, who, item)
 		end
 	end
 	table.sort(out, function(a, b) return a.r.t > b.r.t end)
+	return out
+end
+
+-- Gold that came in and went out on each of the last `days` days, oldest first:
+--   { { day = start of the day, gain, loss, n } }
+local GAIN = { deposit = true, depositSummary = true }
+local LOSS = { withdraw = true, repair = true, buyTab = true, withdrawForTab = true }
+
+-- who (optional): only that member (and their alts when alts are grouped)
+function B.DailyFlow(g, days, who)
+	local midnight = date("*t", G.Now())
+	midnight.hour, midnight.min, midnight.sec = 0, 0, 0
+	local first = time(midnight) - (days - 1) * 86400
+	local group = G.opts.bankGroupAlts
+	local out = {}
+	for i = 1, days do
+		out[i] = { day = first + (i - 1) * 86400, gain = 0, loss = 0, n = 0 }
+	end
+	for _, r in ipairs(g.money) do
+		local mine = not who or r.w == who or (group and B.MainOf(g, r.w) == who)
+		local slot = mine and r.t >= first and out[floor((r.t - first) / 86400) + 1]
+		if slot then
+			if GAIN[r.k] then
+				slot.gain = slot.gain + r.a
+			elseif LOSS[r.k] then
+				slot.loss = slot.loss + r.a
+			end
+			slot.n = slot.n + 1
+		end
+	end
 	return out
 end
 

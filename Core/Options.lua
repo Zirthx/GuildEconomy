@@ -1,105 +1,112 @@
 -- Guild Economy
 -- Copyright (c) 2026 Zirthx. MIT License (see LICENSE).
 --
--- Panel de opciones en Esc > Opciones > AddOns.
+-- Options panel in Esc > Options > AddOns. The panel is described by the SECTIONS table below and
+-- built from it; every value lives in G.opts (defaults in G.DEFAULTS, Core\Init.lua).
 
 local _, G = ...
 local L = G.L
 
+local TRUST_CHOICES = {
+	{ 0, "Guild master only" },
+	{ 1, "Guild master and officers (rank 2)" },
+	{ 2, "Ranks 1 to 3" },
+	{ 3, "Ranks 1 to 4" },
+	{ -1, "Anyone in the guild" },
+}
+
+local function SoundChoices()
+	local out = {}
+	for _, snd in ipairs(G.SOUNDS) do
+		out[#out + 1] = { snd[1], snd[2], translated = true }
+	end
+	return out
+end
+
+-- { title, { key, label, help, [choices = function|table, kind = "string"|"number", preview = true] } }
+local SECTIONS = {
+	{ "General", {
+		{ "minimapButton", "Minimap button", "Shows the Guild Economy button on the edge of the minimap. Drag it to move it around." },
+	} },
+	{ "Orders", {
+		{ "orderAlerts", "Order alerts", "Tells you in the chat about your orders: one placed with you, and yours being accepted, crafted, declined or cancelled." },
+		{ "loginAlerts", "Login alerts", "Lets you know when someone you have an order with logs in: the crafter making yours, or the customer waiting for one." },
+		{ "orderSound", "Order sound", "Played with the order and login alerts.", choices = SoundChoices, kind = "string", preview = true },
+	} },
+	{ "Cooldowns", {
+		{ "remind", "Cooldown ready alert", "When a crafting cooldown of this character or of your alts ends, you get a chat line, a warning in the middle of the screen and a sound." },
+		{ "remindSound", "Alert sound", "Played when a cooldown ends.", choices = SoundChoices, kind = "string", preview = true },
+	} },
+	{ "Item tooltips", {
+		{ "tooltipCrafters", "Who crafts it", "Adds to an item's tooltip the guild members able to make it, wherever you see the item." },
+		{ "tooltipVendor", "Who sells it", "Adds the vendor, zone and unit price to the tooltip of materials sold by NPCs." },
+		{ "onlineFirst", "Online first", "Lists online crafters before offline ones." },
+	} },
+	{ "Guild bank", {
+		{ "bankAutoRead", "Read the logs at every bank visit", "Every time you open the guild bank, its gold and item logs are read." },
+		{ "bankShare", "Share bank history", "Exchanges the bank history with members who use Guild Economy, to fill in what the game no longer shows." },
+		{ "bankRepairsInNet", "Subtract repairs from net", "Repairs paid by the guild count as withdrawals in each member's net balance." },
+		{ "bankGroupAlts", "Add alts to their main", "In the statistics, linked alts are added to their main character." },
+		{ "bankTrustRank", "Take bank history from", "Bank history received from other members is only saved if they have at least this guild rank. Anyone can make up records, so keep it to people you trust. /gestatus shows who sent the records you have.",
+			choices = TRUST_CHOICES, kind = "number" },
+	} },
+}
+
 local category
 
+local function AddOption(api, layout, opt)
+	local key = opt[1]
+	local kind = opt.kind or "boolean"
+	local setting = api.RegisterProxySetting(category, "GuildEconomy_" .. key, kind, L[opt[2]], G.DEFAULTS[key],
+		function() return G.opts[key] end,
+		function(value)
+			G.opts[key] = value
+			G.Notify("OptionChanged", key)
+			if opt.preview then
+				G.PlaySound(value) -- choosing a sound plays it
+			end
+		end)
+	if not setting then
+		return
+	end
+	if kind == "boolean" then
+		local makeCheckbox = api.CreateCheckbox or api.CreateCheckBox
+		if makeCheckbox then
+			makeCheckbox(category, setting, L[opt[3]])
+		end
+		return
+	end
+	local makeDropdown = api.CreateDropdown or api.CreateDropDown
+	if not (makeDropdown and api.CreateControlTextContainer) then
+		return
+	end
+	makeDropdown(category, setting, function()
+		local container = api.CreateControlTextContainer()
+		local choices = type(opt.choices) == "function" and opt.choices() or opt.choices
+		for _, choice in ipairs(choices) do
+			container:Add(choice[1], choice.translated and choice[2] or L[choice[2]])
+		end
+		return container:GetData()
+	end, L[opt[3]])
+end
+
 local function Register()
-	if category or not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterProxySetting) then
+	local api = Settings
+	if category or not (api and api.RegisterVerticalLayoutCategory and api.RegisterProxySetting) then
 		return
 	end
 	local layout
-	category, layout = Settings.RegisterVerticalLayoutCategory("Guild Economy")
-	if not layout and SettingsPanel and SettingsPanel.GetLayout then
-		layout = SettingsPanel:GetLayout(category)
-	end
-	local Checkbox = Settings.CreateCheckbox or Settings.CreateCheckBox
-	local Dropdown = Settings.CreateDropdown or Settings.CreateDropDown
-
-	local function Header(text)
+	category, layout = api.RegisterVerticalLayoutCategory("Guild Economy")
+	layout = layout or (SettingsPanel and SettingsPanel.GetLayout and SettingsPanel:GetLayout(category))
+	for _, section in ipairs(SECTIONS) do
 		if layout and layout.AddInitializer and CreateSettingsListSectionHeaderInitializer then
-			layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text))
+			layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L[section[1]]))
+		end
+		for _, opt in ipairs(section[2]) do
+			AddOption(api, layout, opt)
 		end
 	end
-
-	local function Setting(key, kind, label, onSet)
-		return Settings.RegisterProxySetting(category, "GuildEconomy_" .. key, kind, label, G.DEFAULTS[key],
-			function() return G.opts[key] end,
-			function(v)
-				G.opts[key] = v
-				if onSet then
-					onSet(v)
-				end
-			end)
-	end
-
-	local function Box(key, label, tip)
-		local s = Setting(key, "boolean", label)
-		if s and Checkbox then
-			Checkbox(category, s, tip)
-		end
-	end
-
-	local function Sound(key, label, tip)
-		if not (Dropdown and Settings.CreateControlTextContainer) then
-			return
-		end
-		local s = Setting(key, "string", label, function(v) G.PlaySound(v) end)
-		Dropdown(category, s, function()
-			local c = Settings.CreateControlTextContainer()
-			for _, snd in ipairs(G.SOUNDS) do
-				c:Add(snd[1], snd[2])
-			end
-			return c:GetData()
-		end, tip)
-	end
-
-	Header(L["Orders"])
-	Box("orderAlerts", L["Order alerts"],
-		L["Chat message when someone places an order with you, or when your order is accepted, finished, declined or cancelled."])
-	Box("loginAlerts", L["Login alerts"],
-		L["Message when the crafter of your order, or the customer of an order you have to deliver, comes online."])
-	Sound("orderSound", L["Order sound"], L["Sound for order and login alerts."])
-
-	Header(L["Cooldowns"])
-	Box("remind", L["Cooldown ready alert"],
-		L["Message, on-screen text and sound when one of your cooldowns (transmute, cloth...) is ready again, also for your alts."])
-	Sound("remindSound", L["Alert sound"], L["Sound when a cooldown is ready."])
-
-	Header(L["Item tooltips"])
-	Box("tooltipCrafters", L["Who crafts it"],
-		L["In an item's tooltip (bags, loot, auction...), the guild members who can craft it."])
-	Box("tooltipVendor", L["Who sells it"],
-		L["In a material's tooltip, the price and location of the vendor that sells it."])
-	Box("onlineFirst", L["Online first"], L["Lists online crafters before offline ones."])
-
-	Header(L["Guild bank"])
-	Box("bankAutoRead", L["Read the logs when opening the bank"],
-		L["Every time you open the guild bank, its gold and item logs are read."])
-	Box("bankShare", L["Share bank history"],
-		L["Exchanges the bank history with members who use Guild Economy, to fill in what the game no longer shows."])
-	Box("bankRepairsInNet", L["Subtract repairs from net"],
-		L["Repairs paid by the guild count as withdrawals in each member's net balance."])
-	Box("bankGroupAlts", L["Add alts to their main"],
-		L["In the statistics, linked alts are added to their main character."])
-	if Dropdown and Settings.CreateControlTextContainer then
-		local s = Setting("bankTrustRank", "number", L["Accept shared history from"])
-		Dropdown(category, s, function()
-			local c = Settings.CreateControlTextContainer()
-			c:Add(0, L["Guild master only"])
-			c:Add(1, L["Guild master and officers (rank 2)"])
-			c:Add(2, L["Ranks 1 to 3"])
-			c:Add(3, L["Ranks 1 to 4"])
-			c:Add(-1, L["Anyone in the guild"])
-			return c:GetData()
-		end, L["Bank history received from other members is only saved if they have at least this guild rank. Anyone can make up records, so keep it to people you trust. /gestatus shows who sent the records you have."])
-	end
-
-	Settings.RegisterAddOnCategory(category)
+	api.RegisterAddOnCategory(category)
 end
 
 function G.OpenOptions()

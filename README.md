@@ -63,6 +63,16 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
+**0.4.5**
+- New Home page: orders waiting for you, ready cooldowns, the guild's professions with who is online, recent activity and your net contribution to the guild bank.
+- New look: the addon's own line icons in the menu and pages, and its own style for search fields, dropdowns, checkboxes and the panels next to the auction house, mailbox and trade window.
+- Guild bank page redesigned: a clear balance card, gold in / out / net, a daily chart, and a member card when you search for or click someone.
+- Money always shows gold, silver and copper.
+- Recipes of members who are offline are passed on by other online members.
+- Item names no longer show as numbers while the game loads them.
+- Notice when a new version is out, a minimap button, a GitHub link and the version at the bottom of the menu.
+- Lighter: the window does no work while it is closed (data is still received and saved).
+
 **0.4.4**
 - The order panels next to the auction house and the mailbox only appear when there is something to do: materials you are missing for your orders, or something to send.
 

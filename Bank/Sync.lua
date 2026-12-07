@@ -111,9 +111,17 @@ end
 -- Resumen por dias
 ----------------------------------------------------------------------------------------------------
 
+-- Every member's digest is compared with mine, and counting means going through the whole history:
+-- the counts are kept until the history grows or the day changes
+local countsCache = {}
 local function Counts(g)
 	local first = Day(G.Now()) - DAYS + 1
+	local stamp = tostring(g) .. ":" .. first .. ":" .. #g.money .. ":" .. #g.items
+	if countsCache.stamp == stamp then
+		return first, countsCache.counts
+	end
 	local counts = {}
+	countsCache.stamp, countsCache.counts = stamp, counts
 	for i = 1, DAYS do
 		counts[i] = 0
 	end

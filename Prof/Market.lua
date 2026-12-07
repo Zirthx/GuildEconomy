@@ -76,23 +76,23 @@ function P.BagCount(item)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Colocador de objetos: los coge de las bolsas (dividiendo montones) y los pone en las ranuras de
--- un correo o un comercio, uno cada poco, porque el juego necesita un momento entre acciones.
---   target = { free = function() -> ranura libre o nil, put = function(ranura), alive = function() }
+-- Item mover: takes items from the bags (splitting stacks when needed) and drops them into the
+-- slots of an open mail or trade window. The game needs a moment after each pick-up, so every
+-- move is a small timed step.
+--   dest = { IsOpen = function() -> bool, FreeSlot = function() -> slot or nil, Drop = function(slot) }
 ----------------------------------------------------------------------------------------------------
 
-local busy = false
+local PICKUP_DELAY, NEXT_DELAY, RETRY_DELAY, MAX_RETRIES = 0.15, 0.35, 0.3, 10
+local moving = false
 
-local function BagRange()
-	return 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4)
-end
-
-local function FindStack(item)
-	local first, last = BagRange()
-	for bag = first, last do
-		for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+-- First stack of the item in the bags that isn't locked: bag, slot, size
+local function LocateStack(item)
+	local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+	for bag = 0, lastBag do
+		local slots = C_Container.GetContainerNumSlots(bag) or 0
+		for slot = 1, slots do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if info and info.itemID == item and not info.isLocked then
+			if info and not info.isLocked and info.itemID == item then
 				return bag, slot, info.stackCount or 1
 			end
 		end
@@ -100,69 +100,86 @@ local function FindStack(item)
 	return nil
 end
 
-function P.PlaceItems(items, target, done)
-	if busy then
+-- Problem with the list before starting, or nil
+local function CheckBags(items)
+	for _, e in ipairs(items) do
+		local have = P.BagCount(e[1])
+		if have < e[2] then
+			return format(L["You are missing %s in your bags (%d / %d)."], P.ItemName(e[1]), have, e[2])
+		end
+	end
+	return nil
+end
+
+function P.PlaceItems(items, dest, done)
+	if moving then
 		return done(false, L["Items are already being placed, wait a moment."])
 	end
 	if InCombatLockdown() then
 		return done(false, L["Not possible in combat."])
 	end
-	local queue = {}
+	local problem = CheckBags(items)
+	if problem then
+		return done(false, problem)
+	end
+	local jobs = {}
 	for _, e in ipairs(items) do
-		if P.BagCount(e[1]) < e[2] then
-			return done(false, format(L["You are missing %s in your bags (%d / %d)."], P.ItemName(e[1]), P.BagCount(e[1]), e[2]))
-		end
-		queue[#queue + 1] = { item = e[1], left = e[2] }
+		jobs[#jobs + 1] = { item = e[1], left = e[2], retries = 0 }
 	end
-	busy = true
+	moving = true
 	ClearCursor()
-	local function Finish(okay, msg)
-		busy = false
+
+	local function Stop(success, why)
+		moving = false
 		ClearCursor()
-		done(okay, msg)
+		done(success, why)
 	end
-	local Step
-	Step = function()
-		if not target.alive() then
-			return Finish(false, L["The window was closed."])
+
+	local Advance
+	local function Release(slot, job, amount)
+		if not CursorHasItem() then
+			return Stop(false, L["The item did not move in time. Press the button once more."])
 		end
-		local e = queue[1]
-		if not e then
-			return Finish(true)
+		dest.Drop(slot)
+		job.left = job.left - amount
+		if job.left <= 0 then
+			table.remove(jobs, 1)
 		end
-		local slotIdx = target.free()
-		if not slotIdx then
-			return Finish(false, L["No free slots left: send this and press the button again for the rest."])
+		C_Timer.After(NEXT_DELAY, Advance)
+	end
+
+	Advance = function()
+		if not dest.IsOpen() then
+			return Stop(false, L["The window was closed."])
 		end
-		local bag, slot, count = FindStack(e.item)
-		if not bag then
-			-- los montones pueden estar bloqueados un instante tras la accion anterior
-			e.waits = (e.waits or 0) + 1
-			if e.waits > 10 then
-				return Finish(false, L["Can't find "] .. P.ItemName(e.item) .. L[" in your bags."])
+		local job = jobs[1]
+		if job == nil then
+			return Stop(true)
+		end
+		local slot = dest.FreeSlot()
+		if slot == nil then
+			return Stop(false, L["No free slots left: send this and press the button again for the rest."])
+		end
+		local bag, bagSlot, size = LocateStack(job.item)
+		if bag == nil then
+			-- stacks stay locked for a moment after the previous move
+			job.retries = job.retries + 1
+			if job.retries > MAX_RETRIES then
+				return Stop(false, L["Can't find "] .. P.ItemName(job.item) .. L[" in your bags."])
 			end
-			return C_Timer.After(0.3, Step)
+			return C_Timer.After(RETRY_DELAY, Advance)
 		end
-		e.waits = 0
-		local take = math.min(count, e.left)
-		if take < count then
-			C_Container.SplitContainerItem(bag, slot, take)
+		job.retries = 0
+		local amount = math.min(size, job.left)
+		if amount == size then
+			C_Container.PickupContainerItem(bag, bagSlot)
 		else
-			C_Container.PickupContainerItem(bag, slot)
+			C_Container.SplitContainerItem(bag, bagSlot, amount)
 		end
-		C_Timer.After(0.15, function()
-			if not CursorHasItem() then
-				return Finish(false, L["The game did not pick up the item in time: press the button again."])
-			end
-			target.put(slotIdx)
-			e.left = e.left - take
-			if e.left <= 0 then
-				table.remove(queue, 1)
-			end
-			C_Timer.After(0.35, Step)
-		end)
+		C_Timer.After(PICKUP_DELAY, function() Release(slot, job, amount) end)
 	end
-	Step()
+
+	Advance()
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -176,7 +193,16 @@ local function SearchAH(item)
 	if not (AH and AH:IsShown()) then
 		return
 	end
-	local name = P.ItemName(item)
+	-- the name may not be known yet: ask for it and search as soon as it arrives
+	local name = C_Item.GetItemNameByID(item)
+	if not name then
+		if Item and Item.CreateFromItemID then
+			pcall(function() Item:CreateFromItemID(item):ContinueOnItemLoad(function() SearchAH(item) end) end)
+		else
+			C_Item.RequestLoadItemDataByID(item)
+		end
+		return
+	end
 	if AH.SearchBar and AH.SearchBar.SetSearchText then
 		AH.SearchBar:SetSearchText(name)
 		if AH.SearchBar.StartSearch then
@@ -202,21 +228,26 @@ local function RefreshAH()
 		return
 	end
 	table.sort(rows, function(a, b) return P.ItemName(a.item) < P.ItemName(b.item) end)
-	ahPanel.list:Fill(rows)
+	ahPanel:SetInfo(format(#rows == 1 and L["%d material is missing for your orders."]
+		or L["%d materials are missing for your orders."], #rows))
+	ahPanel:Fill(rows)
 	ahPanel:Show()
 end
 
 local function InitAHRow(b, e)
-	W.Row(b, 26)
-	W.HideRowButtons(b)
-	b.icon:SetTexture(C_Item.GetItemIconByID(e.item) or 134400)
-	b.text:SetText(P.QualityHex(e.item) .. P.ItemName(e.item) .. "|r")
+	local btn = W.ActionRow(b, L["Search"])
+	b.slot:Set(C_Item.GetItemIconByID(e.item) or 134400, e.item)
+	-- "Loading..." until the game has the name (never the item number)
+	local name = C_Item.GetItemNameByID(e.item)
+	if not name then
+		C_Item.RequestLoadItemDataByID(e.item)
+	end
+	b.title:SetText(name and (P.QualityHex(e.item) .. name .. "|r") or (G.GREY .. L["Loading..."] .. "|r"))
 	local vendor = P.VendorInfo(e.item)
-	b.sub:SetText(format(L["%sMissing %d|r%s"], G.RED, e.missing, vendor and (G.GREY .. L["\nvendor|r"]) or ""))
-	local btn = W.RowButton(b, "buy", L["Search"], 60)
-	btn:SetPoint("RIGHT", b.sub, "LEFT", -6, 0)
+	b.line:SetText(G.RED .. format(L["%d missing"], e.missing) .. "|r" .. G.GREY .. "  ·  "
+		.. format(L["you have %d / %d"], e.have, e.need) .. "|r"
+		.. (vendor and (G.GREY .. "  ·  |r" .. G.ORANGE .. L["vendor"] .. "|r") or ""))
 	btn:SetScript("OnClick", function() SearchAH(e.item) end)
-	b.text:SetPoint("RIGHT", btn, "LEFT", -4, 0)
 	b:SetScript("OnClick", nil)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -230,8 +261,14 @@ local function InitAHRow(b, e)
 		end
 		if vendor then
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine(L["Sold by vendors: usually much cheaper than at the auction house."], 1, 0.6, 0.2, true)
+			GameTooltip:AddLine(L["An NPC sells this, often for far less than the auction house."], 1, 0.6, 0.2, true)
+			local where = P.VendorText(e.item)
+			if where then
+				GameTooltip:AddLine(where, 0.8, 0.8, 0.8, true)
+			end
 		end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L["Search: looks it up in the auction house."], 0.3, 0.86, 0.82, true)
 		GameTooltip:Show()
 	end)
 end
@@ -245,7 +282,7 @@ G.On("AUCTION_HOUSE_SHOW", function()
 			return
 		end
 		if not ahPanel then
-			ahPanel = W.SidePanel(AuctionHouseFrame, L["For your orders"], 290)
+			ahPanel = W.SidePanel(AuctionHouseFrame, L["Materials for your orders"], 310)
 			ahPanel.initRow = InitAHRow
 		end
 		RefreshAH()
@@ -264,17 +301,22 @@ end)
 local mailPanel
 local pendingDelivery -- pedido que se marca como hecho al enviar el correo
 
-local mailTarget = {
-	alive = function() return SendMailFrame and SendMailFrame:IsShown() end,
-	free = function()
-		for i = 1, ATTACHMENTS_MAX_SEND or 12 do
-			if not GetSendMailItem(i) then
-				return i
-			end
-		end
-	end,
-	put = function(i) ClickSendMailItemButton(i) end,
-}
+-- Destination for the item mover: the attachments of the mail being written
+local mailDest = {}
+function mailDest.IsOpen()
+	return SendMailFrame ~= nil and SendMailFrame:IsShown()
+end
+function mailDest.FreeSlot()
+	local slots = ATTACHMENTS_MAX_SEND or 12
+	local slot = 1
+	while slot <= slots and GetSendMailItem(slot) do
+		slot = slot + 1
+	end
+	return slot <= slots and slot or nil
+end
+function mailDest.Drop(slot)
+	ClickSendMailItemButton(slot)
+end
 
 local function PrepareMail(h)
 	if not (MailFrame and MailFrame:IsShown()) then
@@ -289,10 +331,10 @@ local function PrepareMail(h)
 	SendMailNameEditBox:SetText(h.to)
 	SendMailSubjectEditBox:SetText(format(h.kind == "deliver" and L["Order: %s"] or L["Materials: %s"],
 		P.RecipeName(h.order.rid) .. ((h.order.qty or 1) > 1 and (" x" .. h.order.qty) or "")))
-	P.PlaceItems(h.items, mailTarget, function(okay, msg)
+	P.PlaceItems(h.items, mailDest, function(okay, msg)
 		if okay then
 			pendingDelivery = h.kind == "deliver" and h.order or nil
-			G.Print(format(L["Mail ready for %s: check it and press Send."], P.Colored(h.to)))
+			G.Print(format(L["The mail to %s is ready. Review it, then send it."], P.Colored(h.to)))
 		else
 			G.Print(G.RED .. msg .. "|r")
 		end
@@ -309,40 +351,49 @@ local function RefreshMail()
 		mailPanel:Hide()
 		return
 	end
-	mailPanel.list:Fill(list)
+	mailPanel:SetInfo(L["Attach what each order needs with one click."])
+	mailPanel:Fill(list)
 	mailPanel:Show()
 end
 
-local function InitMailRow(b, h)
-	W.Row(b, 26)
-	W.HideRowButtons(b)
-	b.icon:SetTexture(P.RecipeIcon(h.order.rid))
-	local verb = h.kind == "deliver" and L["Deliver to "] or L["Materials to "]
-	b.text:SetText(P.OrderLabel(h.order) .. "\n" .. G.GREY .. verb .. "|r" .. P.Colored(h.to))
+-- Shared by the mail and trade panels: what a handoff is, who it goes to, and whether my bags
+-- hold all of it
+function P.HandoffLine(h)
 	local missing = false
 	for _, e in ipairs(h.items) do
 		if P.BagCount(e[1]) < e[2] then
 			missing = true
 		end
 	end
-	b.sub:SetText(missing and (G.RED .. L["incomplete|r"]) or "")
-	local btn = W.RowButton(b, "prep", L["Prepare"], 70)
-	btn:SetPoint("BOTTOMRIGHT", -4, 3)
+	local what = h.kind == "deliver" and L["Crafted items for %s"] or L["Materials for %s"]
+	return G.GREY .. format(what, "|r" .. P.Colored(h.to) .. G.GREY) .. "|r"
+		.. (missing and (G.GREY .. "  ·  |r" .. G.RED .. L["not all in your bags"] .. "|r") or "")
+end
+
+function P.HandoffTooltip(owner, h, how)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(P.OrderLabel(h.order))
+	GameTooltip:AddLine(how, 1, 1, 1, true)
+	GameTooltip:AddLine(" ")
+	for _, e in ipairs(h.items) do
+		local have = P.BagCount(e[1])
+		GameTooltip:AddDoubleLine(W.IconText(C_Item.GetItemIconByID(e[1]), P.ItemName(e[1])),
+			(have >= e[2] and G.GREEN or G.RED) .. have .. "|r / " .. e[2], 1, 1, 1, 1, 1, 1)
+	end
+	GameTooltip:Show()
+end
+
+local function InitMailRow(b, h)
+	local btn = W.ActionRow(b, L["Prepare mail"])
+	b.slot:Set(P.RecipeIcon(h.order.rid))
+	b.title:SetText(P.OrderLabel(h.order))
+	b.line:SetText(P.HandoffLine(h))
 	btn:SetScript("OnClick", function() PrepareMail(h) end)
 	b:SetScript("OnClick", nil)
 	b:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(P.OrderLabel(h.order))
-		GameTooltip:AddLine(h.kind == "deliver"
-			and L["Prepare: fills in the mail to the customer with the crafted items. When sent, the order is marked as done."]
-			or L["Prepare: fills in the mail to the crafter with the materials from your bags. You send it."], 1, 1, 1, true)
-		GameTooltip:AddLine(" ")
-		for _, e in ipairs(h.items) do
-			local have = P.BagCount(e[1])
-			GameTooltip:AddDoubleLine(W.IconText(C_Item.GetItemIconByID(e[1]), P.ItemName(e[1])),
-				(have >= e[2] and G.GREEN or G.RED) .. have .. "|r / " .. e[2], 1, 1, 1, 1, 1, 1)
-		end
-		GameTooltip:Show()
+		P.HandoffTooltip(self, h, h.kind == "deliver"
+			and L["Prepare mail: attaches the crafted items to a mail for the customer. Once you send it, the order is done."]
+			or L["Prepare mail: attaches the materials from your bags to a mail for the crafter. Sending it is up to you."])
 	end)
 end
 
@@ -355,7 +406,7 @@ G.On("MAIL_SHOW", function()
 			return
 		end
 		if not mailPanel then
-			mailPanel = W.SidePanel(MailFrame, L["Orders"], 290)
+			mailPanel = W.SidePanel(MailFrame, L["Orders to send"], 310)
 			mailPanel.initRow = InitMailRow
 		end
 		RefreshMail()
@@ -372,7 +423,7 @@ G.On("MAIL_SEND_SUCCESS", function()
 		local o = pendingDelivery
 		pendingDelivery = nil
 		P.SetOrderStatus(o, "d")
-		G.Print(format(L["Order delivered to %s and marked as done."], P.Colored(o.customer)))
+		G.Print(format(L["Delivered to %s: the order is now done."], P.Colored(o.customer)))
 	end
 	C_Timer.After(0.5, RefreshMail)
 end)
@@ -391,3 +442,9 @@ G.On("BAG_UPDATE_DELAYED", function()
 	end
 end)
 G.Listen("OrdersChanged", refreshPanels)
+-- item names the game didn't have yet arrive a moment later: the open panels are painted again
+G.On("GET_ITEM_INFO_RECEIVED", function()
+	if (ahPanel and ahPanel:IsShown()) or (mailPanel and mailPanel:IsShown()) then
+		refreshPanels()
+	end
+end)

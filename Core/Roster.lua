@@ -82,38 +82,64 @@ end
 -- roster). The saved entries are updated in place and the rest of the addon is only told when
 -- something it shows has changed: who is online, rank, class, members joining or leaving.
 local seen, cameOnline = {}, {}
+local FIELDS = { "online", "class", "rank", "rankName", "guid" }
+
+local function Readable(v)
+	if ok(v) then
+		return v
+	end
+	return nil
+end
+
+-- Fills `row` with one roster row { key, online, class, rank, rankName, guid }; false if it has no
+-- name. In combat the game may hide some values: those are left empty, never kept as they come.
+local scratch = {}
+local function RosterRow(i, row)
+	local name, rankName, rank, _, _, _, _, _, online, _, class, _, _, _, _, _, guid = GetGuildRosterInfo(i)
+	name = Readable(name)
+	local key = name and G.Key(name)
+	if not key then
+		return false
+	end
+	row.key = key
+	row.rankName = Readable(rankName)
+	row.rank = Readable(rank)
+	row.online = Readable(online) and true or false
+	row.class = Readable(class)
+	row.guid = Readable(guid)
+	return true
+end
 
 local function Scan()
-	local n = GetNumGuildMembers()
-	if not n or n == 0 then
+	local count = GetNumGuildMembers() or 0
+	if count == 0 then
 		return
 	end
 	local roster, byGuid = G.roster, G.byGuid
-	local first = next(roster) == nil
+	local firstScan = next(roster) == nil
 	local changed = false
-	for i = 1, n do
-		local name, rankName, rankIndex, _, _, _, _, _, online, _, cls, _, _, _, _, _, guid = GetGuildRosterInfo(i)
-		if ok(name) and name then
-			local key = G.Key(name)
-			online = (ok(online) and online) and true or false
-			cls = ok(cls) and cls or nil
-			rankIndex = ok(rankIndex) and rankIndex or nil
-			rankName = ok(rankName) and rankName or nil
-			guid = ok(guid) and guid or nil
-			local r = roster[key]
-			if not r then
-				r = {}
-				roster[key] = r
+	-- one reused table for every row: the roster is read every minute, and big guilds have hundreds
+	local row = scratch
+	for i = 1, count do
+		if RosterRow(i, row) then
+			local key = row.key
+			local entry = roster[key]
+			if entry == nil then
+				entry = {}
+				roster[key] = entry
 				changed = true
-			elseif online and not r.online and not first and not G.IsMe(key) then
+			elseif row.online and not entry.online and not firstScan and not G.IsMe(key) then
 				cameOnline[#cameOnline + 1] = key -- for the order alerts
 			end
-			if r.online ~= online or r.class ~= cls or r.rank ~= rankIndex or r.rankName ~= rankName or r.guid ~= guid then
-				r.online, r.class, r.rank, r.rankName, r.guid = online, cls, rankIndex, rankName, guid
-				changed = true
+			for f = 1, #FIELDS do
+				local field = FIELDS[f]
+				if entry[field] ~= row[field] then
+					entry[field] = row[field]
+					changed = true
+				end
 			end
-			if guid then
-				byGuid[guid] = key
+			if row.guid then
+				byGuid[row.guid] = key
 			end
 			seen[key] = true
 		end
@@ -143,21 +169,19 @@ end
 -- several updates in a row (other addons asking for the roster) are read once
 G.On("GUILD_ROSTER_UPDATE", G.Debounce(0.5, Scan))
 
-G.On("PLAYER_LOGIN", function()
-	if C_GuildInfo and C_GuildInfo.GuildRoster then
-		C_GuildInfo.GuildRoster()
+-- Asks the server for the roster again (the answer arrives as GUILD_ROSTER_UPDATE)
+local function RequestRoster()
+	local request = C_GuildInfo and C_GuildInfo.GuildRoster
+	if request then
+		request()
 	end
-end)
+end
 
-G.On("PLAYER_GUILD_UPDATE", function()
-	if C_GuildInfo and C_GuildInfo.GuildRoster then
-		C_GuildInfo.GuildRoster()
-	end
-end)
-
--- La lista se pide de nuevo cada cierto tiempo para saber quien esta conectado
+G.On("PLAYER_LOGIN", RequestRoster)
+G.On("PLAYER_GUILD_UPDATE", RequestRoster)
+-- asked again every minute, to know who is online
 C_Timer.NewTicker(60, function()
-	if IsInGuild() and C_GuildInfo and C_GuildInfo.GuildRoster then
-		C_GuildInfo.GuildRoster()
+	if IsInGuild() then
+		RequestRoster()
 	end
 end)

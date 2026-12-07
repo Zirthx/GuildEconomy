@@ -77,6 +77,18 @@ local function Broadcast(o)
 	G.Send("GuildEconomyP", Encode(o), "ALERT")
 end
 
+-- Test orders from a development build (marked o.test) are never kept: removed on load, before
+-- the active orders are sent to the guild again
+G.Listen("Loaded", function()
+	for _, gd in pairs(G.db.prof.guilds or {}) do
+		for id, o in pairs(gd.orders or {}) do
+			if o.test then
+				gd.orders[id] = nil
+			end
+		end
+	end
+end)
+
 ----------------------------------------------------------------------------------------------------
 -- Avisos
 ----------------------------------------------------------------------------------------------------
@@ -94,7 +106,7 @@ local function NotifyChange(o, old)
 	local who = P.Colored
 	if not old then
 		if o.status == "o" and not P.IsCustomer(o) and P.IsCrafter(o) and not o.ignored then
-			Alert(format(L["%s placed an order with you: %s"], who(o.customer), P.OrderLabel(o)))
+			Alert(format(L["New order for you from %s: %s"], who(o.customer), P.OrderLabel(o)))
 		end
 		return
 	end
@@ -291,8 +303,46 @@ function P.OrdersForMeCount()
 	return n
 end
 
--- Abre la receta en mi ventana de profesion con la cantidad puesta
-function P.CraftOrder(o)
+-- "have / need" in green when there is enough, red otherwise
+function P.HaveNeed(have, need)
+	local color = have < need and G.RED or G.GREEN
+	return color .. have .. "|r / " .. need
+end
+
+-- How many times the recipe has to be crafted for the ordered quantity
+function P.CraftsFor(o)
+	local qty = o.qty or 1
+	return math.max(1, math.ceil(qty / P.RecipeYield(o.rid)))
+end
+
+-- The profession window's crafting page once it is on screen and loaded, or nil
+local function CraftingPageReady()
+	local frame = ProfessionsFrame
+	if not (frame and frame:IsShown() and frame.CraftingPage) then
+		return nil
+	end
+	local T = C_TradeSkillUI
+	if not (T.IsTradeSkillReady and T.IsTradeSkillReady()) then
+		return nil
+	end
+	return frame.CraftingPage
+end
+
+-- Shows the recipe on the crafting page with the number of crafts filled in
+local function FillCraftingPage(page, rid, crafts)
+	local info = C_TradeSkillUI.GetRecipeInfo(rid)
+	if info and page.SelectRecipe then
+		pcall(page.SelectRecipe, page, info)
+	end
+	local amount = page.CreateMultipleInputBox
+	if amount and amount.SetValue then
+		pcall(amount.SetValue, amount, crafts)
+	end
+end
+
+-- Opens my profession window on a recipe with the number of crafts filled in: the player only has
+-- to press Create. The window takes a moment to load, so it is checked a few times.
+function P.OpenRecipe(rid, skill, crafts, onReady)
 	if InCombatLockdown() then
 		return G.Print(L["Not possible in combat."])
 	end
@@ -300,32 +350,32 @@ function P.CraftOrder(o)
 	if not T then
 		return
 	end
-	local opened = T.OpenRecipe and pcall(T.OpenRecipe, o.rid)
-	if not opened and T.OpenTradeSkill and o.skill and o.skill > 0 then
-		pcall(T.OpenTradeSkill, o.skill)
+	local wentToRecipe = T.OpenRecipe ~= nil and pcall(T.OpenRecipe, rid)
+	if not wentToRecipe and T.OpenTradeSkill and (skill or 0) > 0 then
+		pcall(T.OpenTradeSkill, skill)
 	end
-	local tries = 0
-	local function Select()
-		tries = tries + 1
-		local page = ProfessionsFrame and ProfessionsFrame:IsShown() and ProfessionsFrame.CraftingPage
-		if not (page and T.IsTradeSkillReady and T.IsTradeSkillReady()) then
-			if tries < 12 then
-				C_Timer.After(0.25, Select)
+	local checks = 0
+	local watcher
+	watcher = C_Timer.NewTicker(0.25, function()
+		checks = checks + 1
+		local page = CraftingPageReady()
+		if page then
+			watcher:Cancel()
+			FillCraftingPage(page, rid, crafts or 1)
+			if onReady then
+				onReady()
 			end
-			return
+		elseif checks >= 12 then
+			watcher:Cancel()
 		end
-		local info = T.GetRecipeInfo(o.rid)
-		if info and page.SelectRecipe then
-			pcall(page.SelectRecipe, page, info)
-		end
-		local crafts = math.max(1, math.ceil((o.qty or 1) / P.RecipeYield(o.rid)))
-		local box = page.CreateMultipleInputBox
-		if box and box.SetValue then
-			pcall(box.SetValue, box, crafts)
-		end
+	end)
+end
+
+function P.CraftOrder(o)
+	local crafts = P.CraftsFor(o)
+	P.OpenRecipe(o.rid, o.skill, crafts, function()
 		G.Print(format(L["Recipe opened with %d craft(s): just press Create."], crafts))
-	end
-	C_Timer.After(0.2, Select)
+	end)
 end
 
 -- Limpieza: terminados hace mas de 14 dias, o cualquiera de mas de 30
@@ -354,9 +404,9 @@ G.Listen("MemberOnline", function(key)
 	for _, o in pairs(P.Orders()) do
 		if Active(o) and not o.ignored then
 			if P.IsCustomer(o) and o.crafter ~= "" and P.SamePlayer(key, o.crafter) then
-				Alert(format(L["%s came online: your order %s is waiting for them."], P.Colored(key), P.OrderLabel(o)))
+				Alert(format(L["%s just logged in and still has your order %s to make."], P.Colored(key), P.OrderLabel(o)))
 			elseif o.status == "a" and o.crafter ~= "" and P.IsMine(o.crafter) and P.SamePlayer(key, o.customer) then
-				Alert(format(L["%s came online: you have their order %s to deliver."], P.Colored(key), P.OrderLabel(o)))
+				Alert(format(L["%s just logged in and is waiting for their order %s."], P.Colored(key), P.OrderLabel(o)))
 			end
 		end
 	end
@@ -389,63 +439,61 @@ local function BuildDialog()
 	dlg:Hide()
 	tinsert(UISpecialFrames, "GuildEconomyOrderDialog")
 
-	dlg.icon = dlg:CreateTexture(nil, "ARTWORK")
-	dlg.icon:SetSize(36, 36)
-	dlg.icon:SetPoint("TOPLEFT", 16, -36)
+	-- recipe icon and name on top
+	dlg.slot = W.Slot(dlg, 36)
+	dlg.slot:SetPoint("TOPLEFT", dlg, "TOPLEFT", 16, -38)
 	dlg.name = W.Text(dlg, "GameFontNormalLarge")
-	dlg.name:SetPoint("LEFT", dlg.icon, "RIGHT", 10, 0)
-	dlg.name:SetPoint("RIGHT", -14, 0)
 	dlg.name:SetWordWrap(false)
+	dlg.name:SetPoint("LEFT", dlg.slot, "RIGHT", 10, 0)
+	dlg.name:SetPoint("RIGHT", dlg, "RIGHT", -14, 0)
+	local rule = W.Solid(dlg, "ARTWORK", { 1, 1, 1, 0.07 })
+	rule:SetHeight(1)
+	rule:SetPoint("TOPLEFT", dlg, "TOPLEFT", 14, -82)
+	rule:SetPoint("TOPRIGHT", dlg, "TOPRIGHT", -14, -82)
 
-	local y = -86
-	local function Label(text)
-		local l = W.Text(dlg, "GameFontNormal")
-		l:SetPoint("TOPLEFT", 18, y)
-		l:SetText(text)
-		return l
+	-- form: one line per field, label on the left, control at FIELD_X
+	local LABEL_X, FIELD_X = 18, 116
+	local cursor = -98
+	-- grey labels, like the captions of the main window
+	local function NextLine(label, height)
+		local top = cursor
+		cursor = cursor - height
+		local caption = W.Caption(dlg)
+		caption:SetPoint("TOPLEFT", dlg, "TOPLEFT", LABEL_X, top - 6)
+		caption:Set(label)
+		return top, caption
 	end
 
-	Label(L["Crafter:"])
-	dlg.crafterDrop = CreateFrame("DropdownButton", nil, dlg, "WowStyle1DropdownTemplate")
-	dlg.crafterDrop:SetPoint("TOPLEFT", 110, y + 4)
-	dlg.crafterDrop:SetWidth(220)
-	y = y - 34
+	local top = NextLine(L["Crafter:"], 36)
+	dlg.crafterDrop = W.Dropdown(dlg, 220)
+	dlg.crafterDrop:SetPoint("TOPLEFT", dlg, "TOPLEFT", FIELD_X, top)
+	dlg.crafterDrop:SetDefaultText(L["Any crafter"])
+	dlg.crafterDrop.onSelect = function(key)
+		dlg.crafter = key
+	end
 
-	Label(L["Quantity:"])
-	dlg.qty = CreateFrame("EditBox", nil, dlg, "InputBoxTemplate")
-	dlg.qty:SetSize(60, 20)
-	dlg.qty:SetPoint("TOPLEFT", 116, y + 3)
-	dlg.qty:SetAutoFocus(false)
-	dlg.qty:SetNumeric(true)
-	dlg.qty:SetMaxLetters(4)
+	top = NextLine(L["Quantity:"], 34)
+	dlg.qty = W.Input(dlg, 60, 4, true)
+	dlg.qty:SetPoint("TOPLEFT", dlg, "TOPLEFT", FIELD_X, top)
 	dlg.qty:SetScript("OnTextChanged", function() dlg:UpdateReagents() end)
-	dlg.qty:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	y = y - 30
 
-	Label(L["Note:"])
-	dlg.note = CreateFrame("EditBox", nil, dlg, "InputBoxTemplate")
-	dlg.note:SetSize(210, 20)
-	dlg.note:SetPoint("TOPLEFT", 116, y + 3)
-	dlg.note:SetAutoFocus(false)
-	dlg.note:SetMaxLetters(120)
-	dlg.note:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	y = y - 30
+	top = NextLine(L["Note:"], 34)
+	dlg.note = W.Input(dlg, 220, 120)
+	dlg.note:SetPoint("TOPLEFT", dlg, "TOPLEFT", FIELD_X, top)
 
 	dlg.mats = W.Check(dlg, L["I provide the materials"],
 		L["Check this if you will give the materials to the crafter (by mail or in person)."])
-	dlg.mats:SetPoint("TOPLEFT", 14, y)
-	y = y - 34
+	dlg.mats:SetPoint("TOPLEFT", dlg, "TOPLEFT", LABEL_X, cursor - 4)
+	cursor = cursor - 34
 
-	local rl = Label(L["Materials:"])
+	local _, materialsCaption = NextLine(L["Materials:"], 0)
 	dlg.reagents = W.Text(dlg, "GameFontHighlightSmall")
-	dlg.reagents:SetPoint("TOPLEFT", rl, "BOTTOMLEFT", 4, -6)
+	dlg.reagents:SetPoint("TOPLEFT", materialsCaption, "BOTTOMLEFT", 0, -8)
 	dlg.reagents:SetPoint("RIGHT", -18, 0)
-	dlg.reagents:SetSpacing(3)
+	dlg.reagents:SetSpacing(4)
 
-	dlg.send = W.Button(dlg, L["Send order"], 160, 26)
+	dlg.send = W.Accent(W.Button(dlg, L["Send order"], 160, 28))
 	dlg.send:SetPoint("BOTTOM", 0, 14)
-	local accent = W.Solid(dlg.send, "BACKGROUND", { G.ACCENT_RGB[1], G.ACCENT_RGB[2], G.ACCENT_RGB[3], 0.4 }, -6)
-	accent:SetAllPoints()
 	dlg.send:SetNormalFontObject("GameFontHighlight")
 	dlg.send:SetText(L["Send order"])
 	dlg.send:SetScript("OnClick", function()
@@ -455,17 +503,16 @@ local function BuildDialog()
 	end)
 
 	function dlg:UpdateReagents()
-		local qty = tonumber(self.qty:GetText()) or 1
-		local crafts = math.max(1, math.ceil(qty / P.RecipeYield(self.rid)))
+		local crafts = P.CraftsFor({ rid = self.rid, qty = tonumber(self.qty:GetText()) or 1 })
 		local lines = {}
 		for _, r in ipairs(P.Reagents(self.rid)) do
-			local need, have = r.qty * crafts, C_Item.GetItemCount(r.item, true) or 0
-			lines[#lines + 1] = W.IconText(C_Item.GetItemIconByID(r.item), P.ItemName(r.item)) .. "  "
-				.. (have >= need and G.GREEN or G.RED) .. have .. "|r / " .. need
+			local have = C_Item.GetItemCount(r.item, true) or 0
+			local label = W.IconText(C_Item.GetItemIconByID(r.item), P.ItemName(r.item))
+			lines[#lines + 1] = label .. "  " .. P.HaveNeed(have, r.qty * crafts)
 		end
 		self.reagents:SetText(#lines > 0 and table.concat(lines, "\n") or (G.GREY .. L["No known materials.|r"]))
 		-- grow with the materials list so the "Send order" button is never covered
-		self:SetHeight(math.max(330, 214 + 20 + self.reagents:GetStringHeight() + 60))
+		self:SetHeight(math.max(340, 256 + self.reagents:GetStringHeight() + 56))
 	end
 end
 
@@ -477,50 +524,123 @@ function P.OpenOrderDialog(rid, crafter)
 		BuildDialog()
 	end
 	dlg.rid, dlg.crafter = rid, crafter or ""
-	dlg.icon:SetTexture(P.RecipeIcon(rid))
+	dlg.slot:Set(P.RecipeIcon(rid), P.RecipeOutput(rid))
 	dlg.name:SetText(P.RecipeColored(rid))
 	dlg.qty:SetText("1")
 	dlg.note:SetText("")
 	dlg.mats:SetChecked(false)
-	dlg.crafterDrop:SetupMenu(function(_, root)
-		local function IsSel(k) return dlg.crafter == k end
-		local function SetSel(k) dlg.crafter = k end
-		root:CreateRadio(L["Any crafter"], IsSel, SetSel, "")
-		for _, k in ipairs(P.CraftersOfRecipe(rid)) do
-			if not P.IsMine(k) then
-				local online = P.OnlineChar(k)
-				root:CreateRadio(P.Colored(k) .. (online and (G.GREEN .. L[" (online)|r"]) or ""), IsSel, SetSel, k)
+	-- crafter choice: anyone, or one of the guild members who know the recipe (not my own characters)
+	dlg.crafterDrop:SetOptions(function()
+		local out = { { text = L["Any crafter"], value = "" } }
+		for _, key in ipairs(P.CraftersOfRecipe(rid)) do
+			if not P.IsMine(key) then
+				local label = P.Colored(key)
+				if P.OnlineChar(key) then
+					label = label .. G.GREEN .. L[" (online)|r"]
+				end
+				out[#out + 1] = { text = label, value = key }
 			end
 		end
+		return out
 	end)
+	dlg.crafterDrop:SetValue(dlg.crafter)
 	dlg:UpdateReagents()
 	dlg:Show()
 end
 
 ----------------------------------------------------------------------------------------------------
--- Pagina "Orders"
+-- "Orders" page: a board with one column per stage (new, in progress, to hand over, finished)
 ----------------------------------------------------------------------------------------------------
 
-local list, filter = nil, "active"
+local board = { columns = {}, scope = "mine" }
 
-local function SortedOrders()
-	local out = {}
-	for _, o in pairs(P.Orders()) do
-		local mine = P.IsCustomer(o) or P.IsCrafter(o)
-		local show
-		if filter == "active" then
-			show = Active(o) and mine and not o.ignored
-		elseif filter == "history" then
-			show = not Active(o) and mine
-		else
-			show = true
-		end
-		if show then
-			out[#out + 1] = o
+local STAGES = {
+	{ key = "new", label = L["New"], color = { 0.30, 0.86, 0.82 } },
+	{ key = "doing", label = L["In progress"], color = { 1, 0.82, 0 } },
+	{ key = "deliver", label = L["To hand over"], color = { 0.25, 0.86, 0.35 } },
+	{ key = "done", label = L["Finished"], color = { 0.55, 0.57, 0.6 } },
+}
+local DONE_SHOWN = 40
+
+-- "Mira Ashvale" -> "Mira", in the colour of their class
+local function Short(key)
+	return G.ClassHex(key) .. (key:match("^(%S+)") or key) .. "|r"
+end
+
+-- An accepted order of mine whose crafted items are already in my bags: it only has to be handed over
+local function ReadyToHand(o)
+	if o.status ~= "a" or o.crafter == "" or not P.IsMine(o.crafter) then
+		return false
+	end
+	local item = P.RecipeOutput(o.rid)
+	return item > 0 and (C_Item.GetItemCount(item) or 0) >= (o.qty or 1)
+end
+
+local function StageOf(o)
+	if not Active(o) then
+		return "done"
+	elseif o.status == "o" then
+		return "new"
+	elseif ReadyToHand(o) then
+		return "deliver"
+	end
+	return "doing"
+end
+
+-- How many of the order's materials I don't have enough of
+local function MissingMaterials(o)
+	local crafts, missing = P.CraftsFor(o), 0
+	for _, r in ipairs(P.Reagents(o.rid)) do
+		if (C_Item.GetItemCount(r.item, true) or 0) < r.qty * crafts then
+			missing = missing + 1
 		end
 	end
-	table.sort(out, function(a, b) return (a.u or 0) > (b.u or 0) end)
-	return out
+	return missing
+end
+
+-- What the card says about the next step, and its button: { text, button, action, plain }
+local function CardPlan(o)
+	local stage = StageOf(o)
+	local customer = P.IsCustomer(o)
+	local crafter = not customer and P.IsCrafter(o)
+	if stage == "done" then
+		local st = P.STATUS[o.status]
+		return { text = st[2] .. st[1] .. "|r" .. G.GREY .. "  ·  " .. G.Ago(o.u or o.t) .. "|r" }
+	end
+	if stage == "new" then
+		if crafter then
+			return { text = G.ACCENT .. L["They ask you for it"] .. "|r", button = L["Accept"],
+				action = function() P.SetOrderStatus(o, "a") end }
+		elseif customer then
+			return { text = G.GREY .. L["Waiting for a crafter"] .. "|r", button = L["Cancel"], plain = true,
+				action = function() P.SetOrderStatus(o, "c") end }
+		end
+		return { text = G.GREY .. L["Open order"] .. "|r" }
+	end
+	if stage == "deliver" then
+		local online = P.OnlineChar(o.customer)
+		return {
+			text = G.GREEN .. L["In your bags"] .. "|r" .. G.GREY .. "  ·  " .. (online and L["customer online"] or L["customer offline"]) .. "|r",
+			button = L["Mark as done"], action = function() P.SetOrderStatus(o, "d") end,
+		}
+	end
+	if crafter then
+		local text
+		if o.mats then
+			text = G.GREY .. L["The customer provides the materials"] .. "|r"
+		elseif MissingMaterials(o) == 0 then
+			text = G.GREEN .. L["You have the materials"] .. "|r"
+		else
+			text = G.ORANGE .. L["You are missing materials"] .. "|r"
+		end
+		return { text = text, button = L["Craft"], action = function() P.CraftOrder(o) end }
+	elseif customer then
+		if o.mats then
+			return { text = G.ORANGE .. format(L["Send the materials to %s"], Short(o.crafter)) .. "|r" }
+		end
+		return { text = G.GREY .. format(L["%s is on it"], Short(o.crafter)) .. "|r" }
+	end
+	return { text = G.GREY .. P.STATUS[o.status][1] .. "|r" }
 end
 
 local function OrderTooltip(owner, o)
@@ -538,15 +658,15 @@ local function OrderTooltip(owner, o)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("\"" .. o.note .. "\"", 1, 1, 1, true)
 	end
-	local crafts = math.max(1, math.ceil((o.qty or 1) / P.RecipeYield(o.rid)))
+	local crafts = P.CraftsFor(o)
 	local reagents = P.Reagents(o.rid)
 	if #reagents > 0 then
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddDoubleLine(L["Materials"], L["you have / needed"], 1, 0.82, 0, 0.6, 0.6, 0.6)
 		for _, r in ipairs(reagents) do
-			local need, have = r.qty * crafts, C_Item.GetItemCount(r.item, true) or 0
+			local have = C_Item.GetItemCount(r.item, true) or 0
 			GameTooltip:AddDoubleLine(W.IconText(C_Item.GetItemIconByID(r.item), P.ItemName(r.item)),
-				(have >= need and G.GREEN or G.RED) .. have .. "|r / " .. need, 1, 1, 1, 1, 1, 1)
+				P.HaveNeed(have, r.qty * crafts), 1, 1, 1, 1, 1, 1)
 		end
 	end
 	GameTooltip:AddLine(" ")
@@ -554,20 +674,32 @@ local function OrderTooltip(owner, o)
 	GameTooltip:Show()
 end
 
+-- Every action the order allows me, beyond the button on the card
 local function OrderMenu(owner, o)
 	W.Menu(owner, function(_, root)
 		root:CreateTitle(P.RecipeName(o.rid))
-		local other = P.IsCustomer(o) and o.crafter or o.customer
+		local customer = P.IsCustomer(o)
+		local crafter = not customer and P.IsCrafter(o)
+		local other = customer and o.crafter or o.customer
 		local online = other ~= "" and P.OnlineChar(other)
 		if online then
 			root:CreateButton(L["Whisper "] .. online, function() W.Whisper(online) end)
 		end
 		root:CreateButton(L["Link in chat"], function() W.InsertLink(P.RecipeLink(o.rid)) end)
-		if Active(o) and not P.IsCustomer(o) then
+		if Active(o) and crafter then
+			if o.status == "o" then
+				root:CreateButton(L["Accept"], function() P.SetOrderStatus(o, "a") end)
+			else
+				root:CreateButton(L["Craft"], function() P.CraftOrder(o) end)
+				root:CreateButton(L["Mark as done"], function() P.SetOrderStatus(o, "d") end)
+			end
+			root:CreateButton(L["Decline"], function() P.SetOrderStatus(o, "x") end)
 			root:CreateButton(o.ignored and L["Stop ignoring"] or L["Ignore"], function()
 				o.ignored = not o.ignored or nil
 				G.Notify("OrdersChanged")
 			end)
+		elseif Active(o) and customer then
+			root:CreateButton(L["Cancel the order"], function() P.SetOrderStatus(o, "c") end)
 		end
 		if not Active(o) then
 			root:CreateButton(L["Remove from my list"], function() P.DeleteOrder(o) end)
@@ -575,56 +707,71 @@ local function OrderMenu(owner, o)
 	end)
 end
 
-local function InitOrderRow(b, o)
-	W.Row(b, 28)
-	W.HideRowButtons(b)
-	if not b.line2 then
-		b.text:ClearAllPoints()
-		b.text:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 8, -1)
-		b.text:SetPoint("RIGHT", -150, 0)
-		b.line2 = W.Text(b, "GameFontDisableSmall")
-		b.line2:SetPoint("BOTTOMLEFT", b.icon, "BOTTOMRIGHT", 8, 1)
-		b.line2:SetPoint("RIGHT", -150, 0)
-		b.line2:SetWordWrap(false)
-		b.sub:ClearAllPoints()
-		b.sub:SetPoint("TOPRIGHT", -6, -4)
-	end
-	b.icon:SetTexture(P.RecipeIcon(o.rid))
-	b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	local st = P.STATUS[o.status]
-	b.text:SetText(P.OrderLabel(o) .. (o.mats and (G.GREY .. L["  · customer's materials|r"]) or ""))
-	local from = P.IsCustomer(o) and L["you"] or P.Colored(o.customer)
-	local to = o.crafter == "" and L["anyone"] or (P.IsMine(o.crafter) and L["you"] or P.Colored(o.crafter))
-	b.line2:SetText(format("%s %s»|r %s   %s%s|r%s", from, G.GREY, to, G.GREY, G.Ago(o.u or o.t),
-		o.note and (G.GREY .. " · \"" .. o.note .. "\"|r") or ""))
-	b.sub:SetText(st[2] .. st[1] .. "|r")
+-- Cards
+local CARD_H, CARD_H_BUTTON = 74, 104
 
-	-- botones segun mi papel
-	local buttons = {}
-	if Active(o) and not P.IsCustomer(o) and P.IsCrafter(o) then
-		if o.status == "o" then
-			buttons[#buttons + 1] = { "accept", L["Accept"], function() P.SetOrderStatus(o, "a") end }
-			buttons[#buttons + 1] = { "decline", L["Decline"], function() P.SetOrderStatus(o, "x") end }
-		elseif o.status == "a" then
-			buttons[#buttons + 1] = { "craft", L["Craft"], function() P.CraftOrder(o) end }
-			buttons[#buttons + 1] = { "done", L["Done"], function() P.SetOrderStatus(o, "d") end }
-		end
-	elseif Active(o) and P.IsCustomer(o) then
-		buttons[#buttons + 1] = { "cancel", L["Cancel"], function() P.SetOrderStatus(o, "c") end }
-	end
-	local prev
-	for i = #buttons, 1, -1 do
-		local def = buttons[i]
-		local btn = W.RowButton(b, def[1], def[2], 66)
-		if prev then
-			btn:SetPoint("RIGHT", prev, "LEFT", -2, 0)
-		else
-			btn:SetPoint("BOTTOMRIGHT", -4, 3)
-		end
-		btn:SetScript("OnClick", def[3])
-		prev = btn
-	end
+local function CardHeight(e)
+	return e.plan.button and CARD_H_BUTTON or CARD_H
+end
 
+local function SetupCard(b)
+	if b.geCard then
+		return
+	end
+	b.geCard = true
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:SetScript("OnLeave", GameTooltip_Hide)
+	local function Inset(tex)
+		tex:SetPoint("TOPLEFT", 4, -3)
+		tex:SetPoint("BOTTOMRIGHT", -4, 3)
+		return tex
+	end
+	Inset(W.Solid(b, "BACKGROUND", { 1, 1, 1, 0.035 }, -7))
+	Inset(W.Solid(b, "HIGHLIGHT", { 1, 1, 1, 0.04 }))
+	b.edge = W.Solid(b, "ARTWORK", { 1, 1, 1, 1 })
+	b.edge:SetPoint("TOPLEFT", 4, -3)
+	b.edge:SetPoint("BOTTOMLEFT", 4, 3)
+	b.edge:SetWidth(3)
+	b.slot = W.Slot(b, 28)
+	b.slot:SetPoint("TOPLEFT", 15, -12)
+	b.name = W.Text(b, "GameFontHighlightSmall")
+	b.name:SetPoint("TOPLEFT", b.slot, "TOPRIGHT", 8, -1)
+	b.name:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	b.name:SetWordWrap(false)
+	b.who = W.Text(b, "GameFontDisableSmall")
+	b.who:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -4)
+	b.who:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	b.who:SetWordWrap(false)
+	b.state = W.Text(b, "GameFontHighlightSmall")
+	b.state:SetPoint("TOPLEFT", b.slot, "BOTTOMLEFT", 0, -10)
+	b.state:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	b.state:SetWordWrap(false)
+	b.main = W.Accent(W.Button(b, "", 100, 22))
+	b.plain = W.Button(b, "", 100, 22)
+	for _, btn in ipairs({ b.main, b.plain }) do
+		btn:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 15, 11)
+		btn:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 11)
+	end
+end
+
+local function InitCard(b, e)
+	SetupCard(b)
+	local o, plan, c = e.o, e.plan, e.color
+	b.edge:SetColorTexture(c[1], c[2], c[3], 0.9)
+	b.slot:Set(P.RecipeIcon(o.rid), P.RecipeOutput(o.rid), (o.qty or 1) > 1 and o.qty or nil)
+	b.name:SetText(P.RecipeColored(o.rid))
+	local from = P.IsCustomer(o) and L["you"] or Short(o.customer)
+	local to = o.crafter == "" and L["anyone"] or (P.IsMine(o.crafter) and L["you"] or Short(o.crafter))
+	b.who:SetText(from .. G.GREY .. "  >  |r" .. to .. (o.mats and (G.GREY .. L["  · their materials|r"]) or ""))
+	b.state:SetText(plan.text)
+	b.main:Hide()
+	b.plain:Hide()
+	if plan.button then
+		local btn = plan.plain and b.plain or b.main
+		btn:SetText(plan.button)
+		btn:SetScript("OnClick", plan.action)
+		btn:Show()
+	end
 	b:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then
 			return OrderMenu(b, o)
@@ -636,51 +783,119 @@ local function InitOrderRow(b, o)
 	b:SetScript("OnEnter", function(self) OrderTooltip(self, o) end)
 end
 
-local function RefreshOrders()
-	if not (list and list:IsVisible()) then
+-- Columns side by side; in a narrow panel, two rows of two
+local function LayoutBoard()
+	local page = board.page
+	local w, h = page:GetWidth(), page:GetHeight()
+	if not (w and h and w > 0 and h > 0) then
 		return
 	end
-	local empty = filter == "active"
-		and L["You have no active orders.\nPick a recipe in the Professions tab (right-click) to place an order."]
-		or L["No finished or cancelled orders."]
-	list:Fill(SortedOrders(), empty, true)
+	local top, gap = 36, 10
+	local perRow = w < 700 and 2 or 4
+	local rows = #board.columns / perRow
+	local cw = (w - gap * (perRow - 1)) / perRow
+	local ch = (h - top - gap * (rows - 1)) / rows
+	for i, col in ipairs(board.columns) do
+		local x, y = (i - 1) % perRow, math.floor((i - 1) / perRow)
+		col:ClearAllPoints()
+		col:SetPoint("TOPLEFT", page, "TOPLEFT", x * (cw + gap), -top - y * (ch + gap))
+		col:SetSize(cw, ch)
+	end
+end
+
+local EMPTY = {
+	new = L["Nothing new.\nTo order something, open Crafting and pick a recipe."],
+	doing = L["Nothing in progress."],
+	deliver = L["Nothing to hand over."],
+	done = L["No finished orders yet."],
+}
+
+local function RefreshOrders()
+	local page = board.page
+	if not (page and page:IsVisible()) then
+		return
+	end
+	LayoutBoard()
+	local byStage = { new = {}, doing = {}, deliver = {}, done = {} }
+	for _, o in pairs(P.Orders()) do
+		local mine = P.IsCustomer(o) or P.IsCrafter(o)
+		if (board.scope == "all" or mine) and not (o.ignored and Active(o)) then
+			local list = byStage[StageOf(o)]
+			list[#list + 1] = o
+		end
+	end
+	local open = 0
+	for _, col in ipairs(board.columns) do
+		local stage = col.stage
+		local list = byStage[stage.key]
+		table.sort(list, function(a, b) return (a.u or 0) > (b.u or 0) end)
+		local entries = {}
+		for i, o in ipairs(list) do
+			if stage.key == "done" and i > DONE_SHOWN then
+				break
+			end
+			entries[#entries + 1] = { o = o, plan = CardPlan(o), color = stage.color }
+		end
+		col.count:SetText(#list)
+		col.list:Fill(entries, EMPTY[stage.key], true)
+		if stage.key ~= "done" then
+			open = open + #list
+		end
+	end
+	page:SetInfo(board.scope == "all" and format(L["%d open orders in the guild"], open)
+		or format(L["%d of your orders are open"], open))
 end
 P.RefreshOrders = RefreshOrders
 
 function P.BuildOrdersPage(page)
-	local box = W.Box(page, L["Guild orders"])
-	box:SetPoint("TOPLEFT", 0, -30)
-	box:SetPoint("BOTTOMRIGHT")
-
-	local drop = CreateFrame("DropdownButton", nil, page, "WowStyle1DropdownTemplate")
-	drop:SetPoint("TOPLEFT", 6, -2)
-	drop:SetWidth(180)
-	drop:SetupMenu(function(_, root)
-		local function IsSel(v) return filter == v end
-		local function SetSel(v)
-			filter = v
-			RefreshOrders()
-		end
-		root:CreateRadio(L["My active orders"], IsSel, SetSel, "active")
-		root:CreateRadio(L["My history"], IsSel, SetSel, "history")
-		root:CreateRadio(L["Everyone in the guild"], IsSel, SetSel, "all")
+	board.page = page
+	local scope = W.Segmented(page, { { "mine", L["Mine"] }, { "all", L["Whole guild"] } }, function(key)
+		board.scope = key
+		RefreshOrders()
 	end)
+	scope:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+	scope:Select(board.scope)
 
-	local newBtn = W.Button(page, L["New order..."], 120, 22)
-	newBtn:SetPoint("LEFT", drop, "RIGHT", 10, 0)
-	W.Tooltip(newBtn, L["New order"], L["Find the recipe in the Professions tab and right-click it: 'Place an order'."])
+	local newBtn = W.Accent(W.Button(page, L["New order"], 120, 24))
+	newBtn:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, 0)
+	W.Tooltip(newBtn, L["New order"], L["Pick the recipe in Crafting: its card has the button to order it."])
 	newBtn:SetScript("OnClick", function()
 		if P.UI and P.UI.ShowPage then
 			P.UI.ShowPage("profs")
 		end
 	end)
 
-	list = W.List(box, 40, InitOrderRow)
+	for i, stage in ipairs(STAGES) do
+		local col = W.Panel(page)
+		local dot = W.Solid(col, "ARTWORK", { stage.color[1], stage.color[2], stage.color[3], 1 })
+		dot:SetSize(8, 8)
+		dot:SetPoint("TOPLEFT", 12, -13)
+		local title = W.Text(col, "GameFontHighlight")
+		title:SetPoint("LEFT", dot, "RIGHT", 7, 0)
+		title:SetText(stage.label)
+		col.count = W.Text(col, "GameFontDisableSmall", "RIGHT")
+		col.count:SetPoint("TOPRIGHT", -12, -11)
+		col.list = W.List(col, CardHeight, InitCard, -30)
+		col.stage = stage
+		board.columns[i] = col
+	end
+	page:HookScript("OnSizeChanged", LayoutBoard)
 	page.OnShowPage = RefreshOrders
 end
 
 G.Listen("OrdersChanged", function()
-	if list and list:IsVisible() then
+	if board.page and board.page:IsVisible() then
 		RefreshOrders()
+	end
+end)
+-- bags change in bursts (looting, crafting several): one repaint after they settle
+local ordersSoon = G.Debounce(0.4, function()
+	if board.page and board.page:IsVisible() then
+		RefreshOrders()
+	end
+end)
+G.On("BAG_UPDATE_DELAYED", function()
+	if board.page and board.page:IsVisible() then
+		ordersSoon()
 	end
 end)

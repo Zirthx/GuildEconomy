@@ -1,15 +1,15 @@
 -- Guild Economy
 -- Copyright (c) 2026 Zirthx. MIT License (see LICENSE).
 --
--- Profesiones: datos de la hermandad, mis profesiones y recetas, indices de busqueda.
+-- Professions: guild data, my professions and recipes, search indexes.
 --
---   G.db.prof.guilds[hermandad] = { members = {}, mine = {}, orders = {} }
---     miembro = { class, addon, ver, t, seen, alts = {}, cds = {}, profs = { [skillLine] = prof } }
---     prof    = { name, icon, rank, max, spec, hash, ts, link, recipes = { [receta] = true } }
---   G.db.prof.out[receta]  = objeto fabricado (0 = ninguno, p. ej. encantamientos)
---   G.db.prof.rcat[receta] = categoria; G.db.prof.cats[categoria] = nombre
---   G.db.prof.all[skill]   = { list = { [receta] = categoria }, mine = leida por mi cliente }
---   G.db.prof.vendors[objeto] = { p = precio, n = vendedor, z = zona, m = mapa, x, y, mine }
+--   G.db.prof.guilds[guild] = { members = {}, mine = {}, orders = {} }
+--     member = { class, addon, ver, t, seen, alts = {}, cds = {}, profs = { [skillLine] = prof } }
+--     prof   = { name, icon, rank, max, spec, hash, ts, link, recipes = { [recipe] = true } }
+--   G.db.prof.out[recipe]  = crafted item (0 = none, e.g. enchants)
+--   G.db.prof.rcat[recipe] = category; G.db.prof.cats[category] = name
+--   G.db.prof.all[skill]   = { list = { [recipe] = category }, mine = read by my own game }
+--   G.db.prof.vendors[item] = { p = price, n = vendor, z = zone, m = map, x, y, mine }
 
 local _, G = ...
 local P = G.Prof
@@ -17,37 +17,36 @@ local ok = G.ok
 
 P.STALE_DAYS = 30
 
+local DB_TABLES = {
+	"guilds", "out", "rcat", "cats",
+	"cparent",     -- [category] = parent category (as in the profession window)
+	"corder",      -- [category] = position in the profession window
+	"rord",        -- [recipe] = position in the profession window
+	"catSkill",    -- [skill] = true once the categories of that profession are known
+	"catLoc",      -- [category] = game language of its saved name ("enUS", "esES"...)
+	"catSkillLoc", -- [skill] = language its category names are known in
+	"all", "vendors", "cdRecipes",
+}
+
 function P.DB()
 	local db = G.db and G.db.prof
-	if not db then
-		return nil
+	if db then
+		for _, name in ipairs(DB_TABLES) do
+			if not db[name] then
+				db[name] = {}
+			end
+		end
 	end
-	db.guilds = db.guilds or {}
-	db.out = db.out or {}
-	db.rcat = db.rcat or {}
-	db.cats = db.cats or {}
-	db.cparent = db.cparent or {}   -- [category] = parent category (as in the profession window)
-	db.corder = db.corder or {}     -- [category] = position in the profession window
-	db.rord = db.rord or {}         -- [recipe] = position in the profession window
-	db.catSkill = db.catSkill or {} -- [skill] = true once the categories of that profession are known
-	db.catLoc = db.catLoc or {}     -- [category] = game language of its saved name ("enUS", "esES"...)
-	db.catSkillLoc = db.catSkillLoc or {} -- [skill] = language its category names are known in
-	db.all = db.all or {}
-	db.vendors = db.vendors or {}
-	db.cdRecipes = db.cdRecipes or {}
 	return db
 end
 
 function P.Guild()
-	local name, db = G.GuildName(), P.DB()
-	if not (name and db) then
+	local db, name = P.DB(), G.GuildName()
+	if not (db and name) then
 		return nil
 	end
-	local g = db.guilds[name]
-	if not g then
-		g = {}
-		db.guilds[name] = g
-	end
+	local g = db.guilds[name] or {}
+	db.guilds[name] = g
 	g.members = g.members or {}
 	g.mine = g.mine or {}
 	g.orders = g.orders or {}
@@ -56,22 +55,20 @@ end
 
 function P.Member(key, create)
 	local g = P.Guild()
-	if not (g and key) then
-		return nil
-	end
-	local m = g.members[key]
-	if not m and create then
-		m = { profs = {} }
+	local m = g and key and g.members[key]
+	if not m and create and g and key then
+		m = {}
 		g.members[key] = m
 	end
-	if m then
-		m.profs = m.profs or {}
+	if m and not m.profs then
+		m.profs = {}
 	end
-	return m
+	return m or nil
 end
 
 function P.MyMember()
-	return G.Me() and P.Member(G.Me(), true)
+	local me = G.Me()
+	return me and P.Member(me, true) or nil
 end
 
 function P.Colored(key)
@@ -79,7 +76,8 @@ function P.Colored(key)
 	return G.Colored(key, m and m.class)
 end
 
--- Huella de un conjunto de recetas: cambia en cuanto se aprende o se olvida una
+-- Fingerprint of a set of recipes: changes as soon as one is learnt or forgotten.
+-- It travels between players, so it must never change: "<count>.<number>"
 function P.Hash(recipes)
 	local ids = {}
 	for id in pairs(recipes or {}) do
@@ -94,209 +92,266 @@ function P.Hash(recipes)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Alters
--- Los mios se conocen con seguridad (el archivo de datos es de la cuenta). Los de otro jugador solo
--- cuentan si los dos personajes se declaran mutuamente.
+-- Alts
+-- Mine are known for sure (the saved data belongs to the account). Another player's two characters
+-- only count as the same player when each of them lists the other.
 ----------------------------------------------------------------------------------------------------
 
 function P.IsMine(key)
+	if key == nil then
+		return false
+	end
+	if G.IsMe(key) then
+		return true
+	end
 	local g = P.Guild()
-	return key ~= nil and (G.IsMe(key) or (g ~= nil and g.mine[key] == true))
+	return g ~= nil and g.mine[key] == true
+end
+
+local function ListEachOther(g, a, b)
+	local ma, mb = g.members[a], g.members[b]
+	return ma ~= nil and mb ~= nil and ma.alts ~= nil and mb.alts ~= nil
+		and ma.alts[b] ~= nil and mb.alts[a] ~= nil
 end
 
 function P.AltsOf(key)
-	local g, out = P.Guild(), {}
+	local out = {}
+	local g = P.Guild()
 	if not (g and key) then
 		return out
 	end
-	if P.IsMine(key) then
-		for k in pairs(g.mine) do
-			if k ~= key then
-				out[#out + 1] = k
-			end
-		end
-		return out
-	end
-	local m = g.members[key]
-	for k in pairs(m and m.alts or {}) do
-		local other = g.members[k]
-		if k ~= key and other and other.alts and other.alts[key] then
-			out[#out + 1] = k
+	local mine = P.IsMine(key)
+	local candidates = mine and g.mine or (g.members[key] and g.members[key].alts) or {}
+	for other in pairs(candidates) do
+		if other ~= key and (mine or ListEachOther(g, key, other)) then
+			out[#out + 1] = other
 		end
 	end
 	return out
 end
 
--- El mismo jugador (personaje o alter)
+-- The same player (that character or one of their alts)
 function P.SamePlayer(a, b)
-	if not (a and b) then
+	if a == nil or b == nil then
 		return false
 	end
 	if a == b then
 		return true
 	end
-	for _, k in ipairs(P.AltsOf(a)) do
-		if k == b then
+	for _, alt in ipairs(P.AltsOf(a)) do
+		if alt == b then
 			return true
 		end
 	end
 	return false
 end
 
--- Personaje conectado de ese jugador (el mismo o un alter), o nil
+-- The character of that player who is online now (that one or an alt), or nil
 function P.OnlineChar(key)
-	if not key then
+	if key == nil then
 		return nil
 	end
 	if G.IsOnline(key) then
 		return key
 	end
-	for _, k in ipairs(P.AltsOf(key)) do
-		if G.IsOnline(k) then
-			return k
+	for _, alt in ipairs(P.AltsOf(key)) do
+		if G.IsOnline(alt) then
+			return alt
 		end
 	end
 	return nil
 end
 
 ----------------------------------------------------------------------------------------------------
--- Especializaciones (hechizos aprendidos de cada profesion)
+-- Specialisations: spells learnt within a profession. Shared as "id.id".
 ----------------------------------------------------------------------------------------------------
 
-P.SPECS = {
-	[164] = { 9788, 9787, 17039, 17040, 17041 }, -- herreria: armero, forjador de armas y maestros
-	[165] = { 10656, 10658, 10660 },             -- peleteria: escamas de dragon, elemental, tribal
-	[202] = { 20219, 20222 },                    -- ingenieria: gnomica, goblin
-	[171] = { 28672, 28675, 28677 },             -- alquimia (si el servidor la ofrece)
-	[197] = { 26797, 26798, 26801 },             -- sastreria (si el servidor la ofrece)
-}
+local SPEC_OF = {} -- [spell] = profession
+for skill, spells in pairs({
+	[164] = { 9787, 9788, 17039, 17040, 17041 }, -- blacksmithing: weaponsmith, armorsmith, master smiths
+	[165] = { 10656, 10658, 10660 },             -- leatherworking: dragonscale, elemental, tribal
+	[202] = { 20219, 20222 },                    -- engineering: gnomish, goblin
+	[171] = { 28672, 28675, 28677 },             -- alchemy (if the server offers it)
+	[197] = { 26797, 26798, 26801 },             -- tailoring (if the server offers it)
+}) do
+	for _, spell in ipairs(spells) do
+		SPEC_OF[spell] = skill
+	end
+end
 
-local function SpellKnown(id)
-	for _, fn in ipairs({ C_SpellBook and C_SpellBook.IsSpellKnown or false, IsPlayerSpell or false, IsSpellKnown or false }) do
-		if fn then
-			local good, known = pcall(fn, id)
-			if good and ok(known) and known == true then
-				return true
-			end
+local function KnowsSpell(spell)
+	local good, known = pcall(function()
+		if C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(spell) then
+			return true
+		end
+		if IsPlayerSpell and IsPlayerSpell(spell) then
+			return true
+		end
+		return IsSpellKnown ~= nil and IsSpellKnown(spell) or false
+	end)
+	return good and ok(known) and known == true
+end
+
+-- "id.id" from the spells that pass `keep`, sorted, at most 3, or nil
+local function SpecString(skill, ids, keep)
+	local picked = {}
+	for _, id in ipairs(ids) do
+		if SPEC_OF[id] == skill and keep(id) then
+			picked[#picked + 1] = id
 		end
 	end
-	return false
+	table.sort(picked)
+	while #picked > 3 do
+		table.remove(picked)
+	end
+	return #picked > 0 and table.concat(picked, ".") or nil
+end
+
+local allSpecSpells = {}
+for spell in pairs(SPEC_OF) do
+	allSpecSpells[#allSpecSpells + 1] = spell
 end
 
 local function MySpec(skill)
-	local out = {}
-	for _, id in ipairs(P.SPECS[skill] or {}) do
-		if SpellKnown(id) then
-			out[#out + 1] = id
-		end
-	end
-	return #out > 0 and table.concat(out, ".") or nil
+	return SpecString(skill, allSpecSpells, KnowsSpell)
 end
 
+-- Specialisation received from another player: only real ones of that profession
 function P.CleanSpec(skill, text)
-	if type(text) ~= "string" or text == "" then
+	if type(text) ~= "string" then
 		return nil
 	end
-	local valid, out = {}, {}
-	for _, id in ipairs(P.SPECS[skill] or {}) do
-		valid[id] = true
-	end
-	for id in text:gmatch("%d+") do
-		if valid[tonumber(id)] and #out < 3 then
-			out[#out + 1] = id
+	local ids, seen = {}, {}
+	for digits in text:gmatch("%d+") do
+		local id = tonumber(digits)
+		if id and not seen[id] then
+			seen[id] = true
+			ids[#ids + 1] = id
 		end
 	end
-	return #out > 0 and table.concat(out, ".") or nil
+	return SpecString(skill, ids, function() return true end)
 end
 
+-- Names of a profession's specialisations, in my game's language
 function P.SpecText(p)
-	if not (p and p.spec) then
+	local spec = p and p.spec
+	if not spec then
 		return nil
 	end
 	local names = {}
-	for id in p.spec:gmatch("%d+") do
-		local n = C_Spell.GetSpellName(tonumber(id))
-		if n and n ~= "" then
-			names[#names + 1] = n
+	for digits in spec:gmatch("%d+") do
+		local name = C_Spell.GetSpellName(tonumber(digits))
+		if type(name) == "string" and name ~= "" then
+			names[#names + 1] = name
 		end
 	end
-	return #names > 0 and table.concat(names, ", ") or nil
+	if #names == 0 then
+		return nil
+	end
+	return table.concat(names, ", ")
 end
 
 ----------------------------------------------------------------------------------------------------
--- Nombres en el idioma de mi cliente
+-- Names in my game's language
 ----------------------------------------------------------------------------------------------------
 
-local profNames = {}
+local function NonEmpty(s)
+	return type(s) == "string" and s ~= "" and s or nil
+end
+
+local function LookUpProfName(skill)
+	local T = C_TradeSkillUI
+	if not T then
+		return nil
+	end
+	local name
+	if T.GetTradeSkillDisplayName then
+		local good, value = pcall(T.GetTradeSkillDisplayName, skill)
+		name = good and NonEmpty(value)
+	end
+	if not name and T.GetProfessionInfoBySkillLineID then
+		local good, info = pcall(T.GetProfessionInfoBySkillLineID, skill)
+		name = good and type(info) == "table" and NonEmpty(info.professionName)
+	end
+	return name or nil
+end
+
+local profNames = {} -- [skill] = name, or false when the game doesn't know it
 function P.ProfName(skill, fallback)
-	if not skill then
+	if skill == nil then
 		return fallback or "?"
 	end
-	if profNames[skill] == nil then
-		local T, name = C_TradeSkillUI, nil
-		if T and T.GetTradeSkillDisplayName then
-			local good, n = pcall(T.GetTradeSkillDisplayName, skill)
-			if good and type(n) == "string" and n ~= "" then
-				name = n
-			end
-		end
-		if not name and T and T.GetProfessionInfoBySkillLineID then
-			local good, info = pcall(T.GetProfessionInfoBySkillLineID, skill)
-			if good and info and type(info.professionName) == "string" and info.professionName ~= "" then
-				name = info.professionName
-			end
-		end
-		profNames[skill] = name or false
+	local name = profNames[skill]
+	if name == nil then
+		name = LookUpProfName(skill) or false
+		profNames[skill] = name
 	end
-	return profNames[skill] or fallback or ("#" .. skill)
+	return name or fallback or ("#" .. skill)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Mis profesiones
+-- My professions
 ----------------------------------------------------------------------------------------------------
 
+-- My professions as the game reports them now: { [skill] = { name, icon, rank, max } }.
+-- Values hidden in combat are left out (they are read again on the next change).
+local function CurrentProfessions()
+	local now = {}
+	local slots = { GetProfessions() }
+	for i = 1, 6 do
+		if slots[i] then
+			local name, icon, rank, maxRank, _, _, skill = GetProfessionInfo(slots[i])
+			if skill and ok(skill) and ok(rank) and ok(maxRank) and ok(name) then
+				now[skill] = { name = name, icon = icon, rank = rank, max = maxRank }
+			end
+		end
+	end
+	return now
+end
+
+-- Updates my professions; true when something visible to others changed
 function P.UpdateMyProfs()
 	local me = P.MyMember()
 	if not me then
 		return false
 	end
-	me.addon, me.ver, me.class = true, G.VERSION, select(2, UnitClass("player"))
-	local changed, seen = false, {}
-	local list = { GetProfessions() }
-	for i = 1, 6 do
-		local idx = list[i]
-		if idx then
-			local name, icon, rank, max, _, _, skill = GetProfessionInfo(idx)
-			if ok(skill) and skill and ok(rank) and ok(max) and ok(name) then
-				local p = me.profs[skill]
-				if not p then
-					p = { recipes = {}, ts = 0 }
-					me.profs[skill] = p
-					changed = true
-				end
-				local spec = MySpec(skill)
-				if p.rank ~= rank or p.max ~= max or p.spec ~= spec or p.name ~= name then
-					changed = true
-				end
-				p.name, p.icon, p.rank, p.max, p.spec = name, icon, rank, max, spec
-				p.hash = p.hash or P.Hash(p.recipes)
-				seen[skill] = true
-			end
-		end
-	end
+	me.addon, me.ver = true, G.VERSION
+	me.class = select(2, UnitClass("player"))
+	local current = CurrentProfessions()
+	local changed = false
 	for skill in pairs(me.profs) do
-		if not seen[skill] then
-			me.profs[skill] = nil
+		if not current[skill] then
+			me.profs[skill] = nil -- unlearnt
 			changed = true
 		end
+	end
+	for skill, info in pairs(current) do
+		local p = me.profs[skill]
+		if not p then
+			p = { recipes = {}, ts = 0 }
+			me.profs[skill] = p
+			changed = true
+		end
+		info.spec = MySpec(skill)
+		for _, field in ipairs({ "name", "rank", "max", "spec" }) do
+			if p[field] ~= info[field] then
+				p[field] = info[field]
+				changed = true
+			end
+		end
+		p.icon = info.icon
+		p.hash = p.hash or P.Hash(p.recipes)
 	end
 	return changed
 end
 
--- Sé hacer esta receta (este personaje)
+-- That character knows the recipe
 function P.KnowsRecipe(key, rid)
 	local m = P.Member(key)
-	for _, p in pairs(m and m.profs or {}) do
+	if not m then
+		return false
+	end
+	for _, p in pairs(m.profs) do
 		if p.recipes and p.recipes[rid] then
 			return true
 		end
@@ -304,49 +359,67 @@ function P.KnowsRecipe(key, rid)
 	return false
 end
 
--- Algun personaje mio sabe hacerla
+-- One of my characters knows it
 function P.ICanCraft(rid)
+	if G.Me() and P.KnowsRecipe(G.Me(), rid) then
+		return true
+	end
 	local g = P.Guild()
-	for k in pairs(g and g.mine or {}) do
-		if P.KnowsRecipe(k, rid) then
+	for key in pairs(g and g.mine or {}) do
+		if P.KnowsRecipe(key, rid) then
 			return true
 		end
 	end
-	return G.Me() ~= nil and P.KnowsRecipe(G.Me(), rid)
+	return false
 end
 
 ----------------------------------------------------------------------------------------------------
--- Recetas: datos del juego (validos tambien para las recetas de otros miembros)
+-- Recipes: game data (also valid for other members' recipes)
 ----------------------------------------------------------------------------------------------------
+
+-- The game's description of a recipe (output, reagents, yield). Kept once it is complete.
+local schematics = {}
+local function Schematic(rid)
+	local s = schematics[rid]
+	if s then
+		return s
+	end
+	local T = C_TradeSkillUI
+	if not (T and T.GetRecipeSchematic) then
+		return nil
+	end
+	local good, result = pcall(T.GetRecipeSchematic, rid, false)
+	if not (good and type(result) == "table") then
+		return nil
+	end
+	if result.outputItemID or result.reagentSlotSchematics then
+		schematics[rid] = result
+	end
+	return result
+end
+
+function P.RecipeExists(rid)
+	return NonEmpty(C_Spell.GetSpellName(rid)) ~= nil
+end
 
 function P.RecipeOutput(rid)
 	local db = P.DB()
-	local cached = db and db.out[rid]
-	if cached then
-		return cached
+	local known = db and db.out[rid]
+	if known then
+		return known
 	end
-	local item = 0
-	local T = C_TradeSkillUI
-	if T and T.GetRecipeSchematic then
-		local good, s = pcall(T.GetRecipeSchematic, rid, false)
-		if good and s and s.outputItemID then
-			item = s.outputItemID
-		end
-	end
-	if db and (item > 0 or C_Spell.GetSpellName(rid)) then
+	local s = Schematic(rid)
+	local item = s and s.outputItemID or 0
+	-- only remembered once the game knows the recipe (otherwise it is asked again later)
+	if db and (item > 0 or P.RecipeExists(rid)) then
 		db.out[rid] = item
 	end
 	return item
 end
 
-function P.RecipeExists(rid)
-	local n = C_Spell.GetSpellName(rid)
-	return type(n) == "string" and n ~= ""
-end
-
 function P.RecipeName(rid)
-	local name = C_Spell.GetSpellName(rid)
-	if not name or name == "" then
+	local name = NonEmpty(C_Spell.GetSpellName(rid))
+	if not name then
 		local item = P.RecipeOutput(rid)
 		name = item > 0 and C_Item.GetItemNameByID(item) or nil
 	end
@@ -355,17 +428,20 @@ end
 
 function P.RecipeIcon(rid)
 	local item = P.RecipeOutput(rid)
-	return (item > 0 and C_Item.GetItemIconByID(item)) or C_Spell.GetSpellTexture(rid) or 134400
+	local icon = item > 0 and C_Item.GetItemIconByID(item)
+	return icon or C_Spell.GetSpellTexture(rid) or 134400
 end
 
 function P.QualityHex(item)
-	if item and item > 0 then
-		local q = C_Item.GetItemQualityByID(item)
-		if q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q] then
-			return ITEM_QUALITY_COLORS[q].hex
-		end
-		C_Item.RequestLoadItemDataByID(item)
+	if not item or item <= 0 then
+		return "|cffffffff"
 	end
+	local quality = C_Item.GetItemQualityByID(item)
+	local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+	if color then
+		return color.hex
+	end
+	C_Item.RequestLoadItemDataByID(item)
 	return "|cffffffff"
 end
 
@@ -373,29 +449,57 @@ function P.RecipeColored(rid)
 	return P.QualityHex(P.RecipeOutput(rid)) .. P.RecipeName(rid) .. "|r"
 end
 
+-- Item link of what it crafts, or else the spell link, or else its name
 function P.RecipeLink(rid)
 	local item = P.RecipeOutput(rid)
-	if item > 0 then
-		local _, link = C_Item.GetItemInfo(item)
-		if link then
-			return link
-		end
+	local link = item > 0 and select(2, C_Item.GetItemInfo(item))
+	if not link and C_Spell.GetSpellLink then
+		link = C_Spell.GetSpellLink(rid)
 	end
-	return (C_Spell.GetSpellLink and C_Spell.GetSpellLink(rid)) or P.RecipeName(rid)
+	return link or P.RecipeName(rid)
 end
 
 function P.ItemName(item)
 	local name = C_Item.GetItemNameByID(item)
-	if not name then
-		C_Item.RequestLoadItemDataByID(item)
+	if name then
+		return name
 	end
-	return name or ("#" .. item)
+	C_Item.RequestLoadItemDataByID(item)
+	return "#" .. item
 end
 
 function P.RecipeCategory(rid)
 	local db = P.DB()
 	local cat = db and db.rcat[rid]
 	return cat and db.cats[cat] or nil
+end
+
+-- Required reagents: { { item = id, qty = n }, ... } (optional slots are left out)
+function P.Reagents(rid)
+	local s = Schematic(rid)
+	local out = {}
+	if not (s and s.reagentSlotSchematics) then
+		return out
+	end
+	if s.geReagents then
+		return s.geReagents
+	end
+	for _, slot in ipairs(s.reagentSlotSchematics) do
+		local first = slot.reagents and slot.reagents[1]
+		local qty = slot.quantityRequired or 0
+		if first and first.itemID and qty > 0 and slot.required ~= false then
+			out[#out + 1] = { item = first.itemID, qty = qty }
+		end
+	end
+	s.geReagents = out
+	return out
+end
+
+-- How many items one craft makes (at least 1)
+function P.RecipeYield(rid)
+	local s = Schematic(rid)
+	local n = s and s.quantityMin
+	return (n and n > 0) and n or 1
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -488,6 +592,10 @@ function P.GuildStations(skill)
 	return out
 end
 
+----------------------------------------------------------------------------------------------------
+-- Categories (as in the profession window)
+----------------------------------------------------------------------------------------------------
+
 -- Categories of a recipe from the top one down to its own: { { id, name, order }, ... }
 -- (empty when unknown)
 function P.CategoryPath(rid)
@@ -548,44 +656,58 @@ function P.CategoryEntries(skill, loc)
 	return out
 end
 
-local reagentCache = {}
--- Componentes obligatorios: { { item = id, qty = n }, ... }
-function P.Reagents(rid)
-	if reagentCache[rid] then
-		return reagentCache[rid]
-	end
-	local out = {}
+local function CategoryInfo(cat)
 	local T = C_TradeSkillUI
-	local good, s = false, nil
-	if T and T.GetRecipeSchematic then
-		good, s = pcall(T.GetRecipeSchematic, rid, false)
+	if not (T and T.GetCategoryInfo) then
+		return nil
 	end
-	if good and s then
-		for _, slot in ipairs(s.reagentSlotSchematics or {}) do
-			local r = slot.reagents and slot.reagents[1]
-			if r and r.itemID and slot.required ~= false and (slot.quantityRequired or 0) > 0 then
-				out[#out + 1] = { item = r.itemID, qty = slot.quantityRequired }
-			end
-		end
-		reagentCache[rid] = out
+	local good, info = pcall(T.GetCategoryInfo, cat)
+	if good and type(info) == "table" and NonEmpty(info.name) then
+		return info
 	end
-	return out
+	return nil
 end
 
--- Cuantos objetos fabrica una vez la receta (minimo 1)
-function P.RecipeYield(rid)
-	local T = C_TradeSkillUI
-	if T and T.GetRecipeSchematic then
-		local good, s = pcall(T.GetRecipeSchematic, rid, false)
-		if good and s and s.quantityMin and s.quantityMin > 0 then
-			return s.quantityMin
-		end
+-- Asks my own game for a category's name, so it is shown in my language. The game may only know
+-- the categories of a profession that has been open in this session: each one is tried once.
+local localTried = {}
+function P.LocalCategoryName(cat)
+	if localTried[cat] then
+		return nil
 	end
-	return 1
+	localTried[cat] = true
+	local info = CategoryInfo(cat)
+	local db = P.DB()
+	if not (info and db) then
+		return nil
+	end
+	db.cats[cat] = info.name
+	db.catLoc[cat] = G.LOCALE
+	return info.name
+end
+
+-- Saves a category and its parents as the profession window shows them (name, parent, order).
+-- nextOrder() gives a position by first appearance when the client has no uiOrder.
+local function RecordCategory(db, cat, seen, nextOrder)
+	local depth = 0
+	while cat and cat ~= 0 and not seen[cat] and depth < 6 do
+		seen[cat] = true
+		local info = CategoryInfo(cat)
+		if not info then
+			return
+		end
+		local parent = tonumber(info.parentCategoryID)
+		db.cats[cat] = info.name
+		db.catLoc[cat] = G.LOCALE
+		db.cparent[cat] = (parent and parent ~= 0 and parent ~= cat) and parent or nil
+		db.corder[cat] = tonumber(info.uiOrder) or nextOrder()
+		cat = db.cparent[cat]
+		depth = depth + 1
+	end
 end
 
 ----------------------------------------------------------------------------------------------------
--- Indices: objeto -> quien lo fabrica, receta -> quien la sabe, objeto -> es componente
+-- Indexes: item -> who crafts it, recipe -> who knows it
 ----------------------------------------------------------------------------------------------------
 
 local index
@@ -657,7 +779,7 @@ function P.CraftersOfItem(item)
 	return P.SortCrafters(out)
 end
 
--- Completa en segundo plano los objetos fabricados que aun no estan en cache
+-- Fills in, in the background, the crafted items not cached yet
 local outputQueue, outputRunning = {}, false
 local function PumpOutputs()
 	local db = P.DB()
@@ -693,210 +815,196 @@ function P.QueueOutputs(recipes)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Recetas que nadie de la hermandad (con Guild Economy) ha aprendido
+-- Every recipe of a profession, learnt or not, for the "Missing" list
 ----------------------------------------------------------------------------------------------------
 
--- mine = true: la lista leida por mi cliente sustituye a la que hubiera; si no, solo se anade
-function P.SetAllRecipes(skill, list, mine)
+-- Saves a profession's recipe list. My own reading replaces what was there; a list received from
+-- someone else only adds recipes, and never touches one read by my game.
+function P.SetAllRecipes(skill, list, fromMyGame)
 	local db = P.DB()
 	if not (db and skill) then
 		return
 	end
-	local cur = db.all[skill]
-	if mine then
+	if fromMyGame then
 		db.all[skill] = { list = list, mine = true }
 		return
 	end
-	if cur and cur.mine then
+	local saved = db.all[skill]
+	if saved and saved.mine then
 		return
 	end
-	cur = cur or { list = {} }
+	saved = saved or { list = {} }
 	for rid, cat in pairs(list) do
-		if cur.list[rid] == nil then
-			cur.list[rid] = cat
+		if saved.list[rid] == nil then
+			saved.list[rid] = cat
 		end
 	end
-	db.all[skill] = cur
+	db.all[skill] = saved
 end
 
--- Devuelve las recetas que faltan y cuantos artesanos de esa profesion no tienen recetas conocidas
-function P.MissingRecipes(skill)
-	local db, g = P.DB(), P.Guild()
-	local all = db and db.all[skill]
-	if not (all and g) then
-		return nil, 0
-	end
-	local known, unknown = {}, 0
+-- Recipes known by any member whose recipes we have, plus how many crafters of the profession
+-- have no recipes known yet (without Guild Economy, or not received)
+local function HasRecipeList(m, p)
+	return m.addon and p.recipes ~= nil and next(p.recipes) ~= nil
+end
+
+local function KnownInGuild(g, skill)
+	local known, pending = {}, 0
 	for _, m in pairs(g.members) do
 		local p = m.profs and m.profs[skill]
-		if p then
-			if m.addon and p.recipes and next(p.recipes) then
-				for rid in pairs(p.recipes) do
-					known[rid] = true
-				end
-			else
-				unknown = unknown + 1
+		if p == nil then
+			-- not a crafter of this profession
+		elseif not HasRecipeList(m, p) then
+			pending = pending + 1
+		else
+			for rid in pairs(p.recipes) do
+				known[rid] = true
 			end
 		end
 	end
-	local out = {}
+	return known, pending
+end
+
+-- Recipes nobody in the guild has learnt, and how many crafters are not counted
+function P.MissingRecipes(skill)
+	local db, g = P.DB(), P.Guild()
+	local all = db and db.all[skill]
+	if not (g and all) then
+		return nil, 0
+	end
+	local known, pending = KnownInGuild(g, skill)
+	local missing = {}
 	for rid in pairs(all.list) do
 		if not known[rid] and P.RecipeExists(rid) then
-			out[#out + 1] = rid
+			missing[#missing + 1] = rid
 		end
 	end
-	return out, unknown
+	return missing, pending
 end
 
 ----------------------------------------------------------------------------------------------------
--- Lectura de mis recetas al abrir mi ventana de profesion
+-- Reading my recipes when I open my own profession window
 ----------------------------------------------------------------------------------------------------
 
-local function CategoryInfo(cat)
-	local T = C_TradeSkillUI
-	if not (T and T.GetCategoryInfo) then
-		return nil
-	end
-	local good, info = pcall(T.GetCategoryInfo, cat)
-	if good and info and type(info.name) == "string" and info.name ~= "" then
-		return info
-	end
-	return nil
-end
-
--- Asks my own game for a category's name, so it is shown in my language. The game may only know
--- the categories of a profession that has been open in this session: each one is tried once.
-local localTried = {}
-function P.LocalCategoryName(cat)
-	if localTried[cat] then
-		return nil
-	end
-	localTried[cat] = true
-	local info = CategoryInfo(cat)
-	local db = P.DB()
-	if not (info and db) then
-		return nil
-	end
-	db.cats[cat] = info.name
-	db.catLoc[cat] = G.LOCALE
-	return info.name
-end
-
--- Saves a category and its parents as the profession window shows them (name, parent, order).
--- nextOrder() gives a position by first appearance when the client has no uiOrder.
-local function RecordCategory(db, cat, seen, nextOrder)
-	local depth = 0
-	while cat and cat ~= 0 and not seen[cat] and depth < 6 do
-		seen[cat] = true
-		local info = CategoryInfo(cat)
-		if not info then
-			return
+-- Gives the profession (one of mine) a recipe belongs to. The game can still describe the
+-- previously opened profession as the base one, so each recipe is asked for its own line first.
+local function ProfessionFinder(T, me)
+	local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo() or nil
+	local byName = {}
+	for skill, p in pairs(me.profs) do
+		if p.name then
+			byName[p.name] = skill
 		end
-		local parent = tonumber(info.parentCategoryID)
-		db.cats[cat] = info.name
-		db.catLoc[cat] = G.LOCALE
-		db.cparent[cat] = (parent and parent ~= 0 and parent ~= cat) and parent or nil
-		db.corder[cat] = tonumber(info.uiOrder) or nextOrder()
-		cat = db.cparent[cat]
-		depth = depth + 1
+	end
+	local function Mine(skill)
+		return skill and me.profs[skill] and skill or nil
+	end
+	return function(rid)
+		local line, lineName, parent
+		if T.GetTradeSkillLineForRecipe then
+			line, lineName, parent = T.GetTradeSkillLineForRecipe(rid)
+		end
+		if line == nil and base then
+			line, lineName, parent = base.professionID, base.professionName, base.parentProfessionID
+		end
+		return Mine(parent) or Mine(line) or (lineName and byName[lineName]) or nil
+	end
+end
+
+local function MyOwnWindowOpen(T)
+	if not (T and T.IsTradeSkillReady and T.IsTradeSkillReady()) then
+		return false
+	end
+	for _, other in ipairs({ "IsTradeSkillGuild", "IsTradeSkillLinked", "IsNPCCrafting" }) do
+		if T[other] and T[other]() then
+			return false -- someone else's profession, or an NPC's
+		end
+	end
+	return true
+end
+
+-- Walks every recipe of the open window: saves categories and order, and returns
+-- learnt[skill] = { [recipe] = true } and every[skill] = { [recipe] = category }
+local function WalkRecipes(T, db, professionOf)
+	local learnt, every = {}, {}
+	local seenCats, position = {}, 0
+	local function NextPosition()
+		position = position + 1
+		return position
+	end
+	for i, rid in ipairs(T.GetAllRecipeIDs() or {}) do
+		local info = T.GetRecipeInfo(rid)
+		local real = info and not info.isDummyRecipe and not info.isRecraft
+		if real then
+			db.rord[rid] = i
+			local cat = info.categoryID
+			if cat then
+				db.rcat[rid] = cat
+				RecordCategory(db, cat, seenCats, NextPosition)
+			end
+			local skill = professionOf(rid)
+			if skill then
+				if P.RecipeExists(rid) then
+					every[skill] = every[skill] or {}
+					every[skill][rid] = cat or 0
+				end
+				if info.learned then
+					learnt[skill] = learnt[skill] or {}
+					learnt[skill][rid] = true
+					if db.out[rid] == nil then
+						P.RecipeOutput(rid)
+					end
+				end
+			end
+		end
+	end
+	return learnt, every
+end
+
+-- Keeps the link of the open profession, so anyone can link it even when I'm offline
+local function SaveLink(T, p, skill)
+	local getLink = T.GetTradeSkillListLink
+	if not (p and getLink) then
+		return
+	end
+	local good, link = pcall(getLink)
+	if not (good and ok(link)) or type(link) ~= "string" then
+		return
+	end
+	-- only a real profession link, and only when it changed
+	if link ~= p.link and link:find("Htrade:", 1, true) then
+		p.link = link
+		G.Notify("MyLinkChanged", skill)
 	end
 end
 
 function P.ScanTradeSkill()
 	local T = C_TradeSkillUI
-	if not (T and T.IsTradeSkillReady and T.IsTradeSkillReady()) then
-		return
-	end
-	if (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) then
-		return
-	end
-	if T.IsNPCCrafting and T.IsNPCCrafting() then
-		return
-	end
 	local db = P.DB()
-	if not (db and G.Me()) then
+	if not (db and G.Me() and MyOwnWindowOpen(T)) then
 		return
 	end
 	P.UpdateMyProfs()
 	local me = P.MyMember()
-
-	local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-	local function SkillOf(rid)
-		local line, lineName, parent
-		if T.GetTradeSkillLineForRecipe then
-			line, lineName, parent = T.GetTradeSkillLineForRecipe(rid)
-		end
-		if not line and base then
-			line, lineName, parent = base.professionID, base.professionName, base.parentProfessionID
-		end
-		if parent and me.profs[parent] then
-			return parent
-		end
-		if line and me.profs[line] then
-			return line
-		end
-		for skill, p in pairs(me.profs) do
-			if lineName and p.name == lineName then
-				return skill
-			end
-		end
-		return nil
-	end
-
-	local found, all = {}, {}
-	local seenCats, order = {}, 0
-	local function NextOrder()
-		order = order + 1
-		return order
-	end
-	for i, rid in ipairs(T.GetAllRecipeIDs() or {}) do
-		local info = T.GetRecipeInfo(rid)
-		if info and not info.isDummyRecipe and not info.isRecraft then
-			local skill = SkillOf(rid)
-			db.rord[rid] = i
-			if info.categoryID then
-				db.rcat[rid] = info.categoryID
-				RecordCategory(db, info.categoryID, seenCats, NextOrder)
-			end
-			if skill and P.RecipeExists(rid) then
-				all[skill] = all[skill] or {}
-				all[skill][rid] = info.categoryID or 0
-			end
-			if skill and info.learned then
-				found[skill] = found[skill] or {}
-				found[skill][rid] = true
-				if db.out[rid] == nil then
-					P.RecipeOutput(rid)
-				end
-			end
-		end
-	end
-	for skill, list in pairs(all) do
+	local learnt, every = WalkRecipes(T, db, ProfessionFinder(T, me))
+	for skill, list in pairs(every) do
 		P.SetAllRecipes(skill, list, true)
 		db.catSkill[skill] = true
 		db.catSkillLoc[skill] = G.LOCALE
 	end
-
-	local changed, opened, n = false, nil, 0
-	for skill, recipes in pairs(found) do
+	local changed, opened, count = false, nil, 0
+	for skill, recipes in pairs(learnt) do
 		local p = me.profs[skill]
 		local hash = P.Hash(recipes)
-		if p and hash ~= p.hash then
+		if p and p.hash ~= hash then
 			p.recipes, p.hash, p.ts = recipes, hash, G.Now()
 			changed = true
 		end
-		opened, n = skill, n + 1
+		opened, count = skill, count + 1
 	end
-	-- enlace de la profesion abierta, para que cualquiera pueda enlazarla aunque yo no este
-	if n == 1 and T.GetTradeSkillListLink then
-		local good, link = pcall(T.GetTradeSkillListLink)
-		if good and ok(link) and type(link) == "string" and link:find("Htrade:", 1, true) then
-			local p = me.profs[opened]
-			if p and p.link ~= link then
-				p.link = link
-				G.Notify("MyLinkChanged", opened)
-			end
-		end
+	-- the game only gives the link of the profession on screen
+	if count == 1 then
+		SaveLink(T, me.profs[opened], opened)
 	end
 	G.Notify("TradeSkillScanned")
 	if changed then
@@ -907,65 +1015,85 @@ function P.ScanTradeSkill()
 end
 
 ----------------------------------------------------------------------------------------------------
--- Lista de la hermandad: limpieza y profesiones conocidas por el servidor
+-- Guild list: cleaning, and professions the server knows about
 ----------------------------------------------------------------------------------------------------
 
+-- Forgets members who left the guild STALE_DAYS ago (the roster doesn't always list everyone, so
+-- a member who is missing from it is only forgotten after that long without news)
 local function Prune()
-	local g, now = P.Guild(), G.Now()
-	if not g then
-		return
-	end
-	for key, m in pairs(g.members) do
-		local r = G.roster[key]
-		if r then
-			m.seen = now
-			m.class = m.class or r.class
-		else
-			m.seen = m.seen or now
-			if now - math.max(m.seen, m.t or 0) > P.STALE_DAYS * 86400 then
-				g.members[key] = nil
-				g.mine[key] = nil
-				P.InvalidateIndex()
-			end
-		end
-	end
-end
-
--- Profesiones que el servidor conoce de todos los miembros (aunque no usen Guild Economy): solo nivel
-function P.ReadGuildTradeSkills()
-	if not (GetNumGuildTradeSkill and GetGuildTradeSkillInfo) then
-		return
-	end
 	local g = P.Guild()
 	if not g then
 		return
 	end
-	local good, count = pcall(GetNumGuildTradeSkill)
-	if not good or not count then
+	local now = G.Now()
+	local oldest = now - P.STALE_DAYS * 86400
+	local gone = {}
+	for key, m in pairs(g.members) do
+		local listed = G.roster[key]
+		if listed then
+			m.seen = now
+			if not m.class then
+				m.class = listed.class
+			end
+		else
+			if not m.seen then
+				m.seen = now -- first time we notice it missing
+			end
+			-- last news: seen in the roster, or a message from them
+			if m.seen < oldest and (m.t or 0) < oldest then
+				gone[#gone + 1] = key
+			end
+		end
+	end
+	for _, key in ipairs(gone) do
+		g.members[key] = nil
+		g.mine[key] = nil
+	end
+	if #gone > 0 then
+		P.InvalidateIndex()
+	end
+end
+
+-- One row of the server's guild profession list
+local function GuildSkillRow(i)
+	local good, id, collapsed, icon, header, _, _, _, shortName, fullName, _, _, _, rank, class = pcall(GetGuildTradeSkillInfo, i)
+	if not good then
+		return nil
+	end
+	return { id = id, collapsed = collapsed, icon = icon, header = header, who = fullName or shortName, rank = rank, class = class }
+end
+
+-- Professions the server knows for every member, with or without Guild Economy: rank only
+function P.ReadGuildTradeSkills()
+	local g = P.Guild()
+	if not (g and GetNumGuildTradeSkill and GetGuildTradeSkillInfo) then
 		return
 	end
-	local skill, sname, sicon
-	for i = 1, count do
-		local okCall, id, collapsed, icon, header, _, _, _, pname, full, _, _, _, rank, cls = pcall(GetGuildTradeSkillInfo, i)
-		if not okCall then
-			return
+	local good, rows = pcall(GetNumGuildTradeSkill)
+	if not (good and rows) then
+		return
+	end
+	local current -- profession header the following rows belong to
+	for i = 1, rows do
+		local row = GuildSkillRow(i)
+		if not row then
+			break
 		end
-		if header then
-			skill, sname, sicon = id, header, icon
-			if collapsed and ExpandGuildTradeSkillHeader then
-				ExpandGuildTradeSkillHeader(id)
+		if row.header then
+			current = row
+			if row.collapsed and ExpandGuildTradeSkillHeader then
+				ExpandGuildTradeSkillHeader(row.id)
 			end
-		elseif skill and (full or pname) then
-			local m = P.Member(G.Key(full or pname), true)
-			m.class = m.class or cls
-			local p = m.profs[skill]
-			if not p then
-				p = { recipes = {}, ts = 0 }
-				m.profs[skill] = p
-			end
-			p.name, p.icon = p.name or sname, p.icon or sicon
+		elseif current and row.who then
+			local m = P.Member(G.Key(row.who), true)
+			m.class = m.class or row.class
+			local p = m.profs[current.id] or { recipes = {}, ts = 0 }
+			m.profs[current.id] = p
+			p.name = p.name or current.header
+			p.icon = p.icon or current.icon
+			-- members with Guild Economy send their own, more recent, rank
 			if not m.addon then
-				p.rank = rank
+				p.rank = row.rank
 			end
 		end
 	end
@@ -973,12 +1101,12 @@ function P.ReadGuildTradeSkills()
 end
 
 ----------------------------------------------------------------------------------------------------
--- Arranque
+-- Start
 ----------------------------------------------------------------------------------------------------
 
 local profsAfterCombat = false
 
--- Se intenta en cada actualizacion de la lista hasta conocer la hermandad y mi nombre completo
+-- Tried on every roster update until the guild and my full name are known
 function P.TryStart()
 	if P.started or not G.db or not P.Guild() or not G.Me() then
 		return
@@ -996,6 +1124,13 @@ end
 
 local scanSoon = G.Debounce(1, P.ScanTradeSkill)
 
+local function ProfsMayHaveChanged()
+	if P.UpdateMyProfs() then
+		G.Notify("MyProfsChanged")
+		G.Notify("ProfDataChanged")
+	end
+end
+
 G.Listen("RosterChanged", function()
 	if P.started then
 		Prune()
@@ -1009,19 +1144,15 @@ G.On("SKILL_LINES_CHANGED", function()
 	end
 	if InCombatLockdown() then
 		profsAfterCombat = true
-	elseif P.UpdateMyProfs() then
-		G.Notify("MyProfsChanged")
-		G.Notify("ProfDataChanged")
+	else
+		ProfsMayHaveChanged()
 	end
 end)
 
 G.On("PLAYER_REGEN_ENABLED", function()
 	if profsAfterCombat then
 		profsAfterCombat = false
-		if P.UpdateMyProfs() then
-			G.Notify("MyProfsChanged")
-			G.Notify("ProfDataChanged")
-		end
+		ProfsMayHaveChanged()
 	end
 end)
 

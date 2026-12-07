@@ -22,14 +22,19 @@ local ticker
 
 G.commStats = { sent = 0, received = 0 }
 
+-- The game refuses addon messages in combat and, through the chat lockdown, in encounters and some
+-- instances. In those moments the queue just waits.
+local lockdownCheck = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+
 function G.MessagingLocked()
-	if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then
-		local good, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
-		if good and locked then
-			return true
-		end
+	if InCombatLockdown() then
+		return true
 	end
-	return InCombatLockdown() and true or false
+	if not lockdownCheck then
+		return false
+	end
+	local good, locked = pcall(lockdownCheck)
+	return (good and locked) and true or false
 end
 
 function G.QueuedCount()
@@ -180,8 +185,11 @@ function G.FromB36(s)
 end
 
 -- Texto libre que viaja en un campo: sin caracteres separadores
+local FIELD_BREAKERS = "[~^;,=|\n\r]"
+
 function G.Clean(s)
-	return (tostring(s or ""):gsub("[~^;,=|\n\r]", " "))
+	local text = tostring(s or "")
+	return (text:gsub(FIELD_BREAKERS, " "))
 end
 
 -- Text received from another player: no WoW escape sequences ("|" colours, textures, links), no

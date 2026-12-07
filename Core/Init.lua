@@ -25,8 +25,13 @@ function G.Print(msg)
 end
 
 -- En combate el cliente puede devolver "valores secretos" que no se pueden leer ni comparar.
+local isSecret = issecretvalue or function() return false end
+
 function G.ok(v)
-	return v ~= nil and not (issecretvalue and issecretvalue(v))
+	if v == nil then
+		return false
+	end
+	return not isSecret(v)
 end
 
 function G.Now()
@@ -37,79 +42,81 @@ end
 -- Eventos del juego
 ----------------------------------------------------------------------------------------------------
 
-local eventFrame = CreateFrame("Frame")
-local eventLists = {}
-
-function G.On(event, fn)
-	local list = eventLists[event]
-	if not list then
-		list = {}
-		eventLists[event] = list
-		eventFrame:RegisterEvent(event)
+-- One error in a handler must not stop the others: report it and go on
+local function SafeCall(fn, ...)
+	local good, err = pcall(fn, ...)
+	if not good then
+		geterrorhandler()(err)
 	end
-	list[#list + 1] = fn
 end
 
-eventFrame:SetScript("OnEvent", function(_, event, ...)
-	local list = eventLists[event]
-	for i = 1, #list do
-		local good, err = pcall(list[i], ...)
-		if not good then
-			geterrorhandler()(err)
-		end
+-- Every game event gets its own small frame the first time someone asks for it
+local eventFrames = {}
+
+function G.On(event, fn)
+	local frame = eventFrames[event]
+	if frame == nil then
+		frame = CreateFrame("Frame")
+		frame.handlers = {}
+		frame:SetScript("OnEvent", function(self, _, ...)
+			for _, handler in ipairs(self.handlers) do
+				SafeCall(handler, ...)
+			end
+		end)
+		frame:RegisterEvent(event)
+		eventFrames[event] = frame
 	end
-end)
+	table.insert(frame.handlers, fn)
+end
 
 -- Event of one unit only (e.g. "player"): the game doesn't call it for anyone else
 function G.OnUnit(event, unit, fn)
-	local f = CreateFrame("Frame")
-	f:RegisterUnitEvent(event, unit)
-	f:SetScript("OnEvent", function(_, _, ...)
-		local good, err = pcall(fn, ...)
-		if not good then
-			geterrorhandler()(err)
-		end
+	local frame = CreateFrame("Frame")
+	frame:SetScript("OnEvent", function(_, _, ...)
+		SafeCall(fn, ...)
 	end)
+	frame:RegisterUnitEvent(event, unit)
 end
 
 ----------------------------------------------------------------------------------------------------
 -- Avisos entre modulos
 ----------------------------------------------------------------------------------------------------
 
-local listeners = {}
+local channels = setmetatable({}, {
+	__index = function(t, name)
+		local list = {}
+		rawset(t, name, list)
+		return list
+	end,
+})
 
 function G.Listen(name, fn)
-	listeners[name] = listeners[name] or {}
-	table.insert(listeners[name], fn)
+	local list = channels[name]
+	list[#list + 1] = fn
 end
 
 function G.Notify(name, ...)
-	local list = listeners[name]
-	if not list then
-		return
-	end
-	for i = 1, #list do
-		list[i](...)
+	for _, fn in ipairs(rawget(channels, name) or {}) do
+		fn(...)
 	end
 end
 
--- Ejecuta fn una sola vez, `delay` segundos despues de la ultima llamada.
+-- Returns a trigger: calling it (re)starts a countdown of `delay` seconds, and fn runs once when
+-- the countdown ends without new calls. A ticker checks the deadline instead of stacking timers.
 function G.Debounce(delay, fn)
-	local armed, due = false, 0
-	local function Fire()
-		local left = due - GetTime()
-		if left > 0.05 then
-			C_Timer.After(left, Fire)
-		else
-			armed = false
-			fn()
+	local deadline, watcher
+	local function Check()
+		if GetTime() < deadline then
+			return
 		end
+		watcher:Cancel()
+		watcher = nil
+		fn()
 	end
 	return function()
-		due = GetTime() + delay
-		if not armed then
-			armed = true
-			C_Timer.After(delay, Fire)
+		deadline = GetTime() + delay
+		if watcher == nil then
+			watcher = C_Timer.NewTicker(math.min(delay, 0.25), Check)
 		end
 	end
 end
@@ -118,10 +125,16 @@ end
 -- Formato
 ----------------------------------------------------------------------------------------------------
 
+-- 1234567 -> "1,234,567": peel off groups of three digits from the right
 local function Thousands(n)
-	local s = tostring(floor(n))
-	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-	return (out:gsub("^,", ""))
+	local rest = floor(math.abs(n))
+	local groups = {}
+	while rest >= 1000 do
+		table.insert(groups, 1, format("%03d", rest % 1000))
+		rest = floor(rest / 1000)
+	end
+	table.insert(groups, 1, tostring(rest))
+	return (n < 0 and "-" or "") .. table.concat(groups, ",")
 end
 G.Thousands = Thousands
 
@@ -131,61 +144,87 @@ local COIN = {
 	c = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:1:0|t",
 }
 
--- Dinero con iconos; sin cobre cuando hay oro, para columnas estrechas
+-- Money with coin icons: gold, silver and copper, always the exact amount (only the coins that are
+-- 0 are left out: "12g 5c"). exact = true writes "0c" for nothing instead of "-".
 function G.Money(copper, exact)
 	if not copper or copper == 0 then
 		return exact and ("0" .. COIN.c) or "-"
 	end
 	local sign = copper < 0 and "-" or ""
 	copper = math.abs(copper)
-	local g, s, c = floor(copper / 10000), floor(copper / 100) % 100, copper % 100
+	local g, s, c = floor(copper / 10000), floor(copper / 100) % 100, floor(copper % 100)
 	local parts = {}
 	if g > 0 then
 		parts[#parts + 1] = Thousands(g) .. COIN.g
 	end
-	if s > 0 and (exact or g < 100000) then
+	if s > 0 then
 		parts[#parts + 1] = s .. COIN.s
 	end
-	if c > 0 and (exact or g == 0) then
+	if c > 0 then
 		parts[#parts + 1] = c .. COIN.c
 	end
 	return sign .. table.concat(parts, " ")
 end
 
-function G.MoneyPlain(copper)
+-- The same with bigger coins, for the large figures of the summary cards
+local BIG_COIN = {
+	g = "|TInterface\\MoneyFrame\\UI-GoldIcon:16:16:2:0|t",
+	s = "|TInterface\\MoneyFrame\\UI-SilverIcon:16:16:2:0|t",
+	c = "|TInterface\\MoneyFrame\\UI-CopperIcon:16:16:2:0|t",
+}
+function G.MoneyBig(copper)
+	if not copper or copper == 0 then
+		return "0" .. BIG_COIN.c
+	end
 	local sign = copper < 0 and "-" or ""
 	copper = math.abs(copper)
-	local g, s = floor(copper / 10000), floor(copper / 100) % 100
+	local g, s, c = floor(copper / 10000), floor(copper / 100) % 100, floor(copper % 100)
+	local parts = {}
 	if g > 0 then
-		return format(L["%s%sg %ds"], sign, Thousands(g), s)
+		parts[#parts + 1] = Thousands(g) .. BIG_COIN.g
 	end
-	return format(L["%s%ds %dc"], sign, s, copper % 100)
+	if s > 0 then
+		parts[#parts + 1] = s .. BIG_COIN.s
+	end
+	if c > 0 then
+		parts[#parts + 1] = c .. BIG_COIN.c
+	end
+	return sign .. table.concat(parts, " ")
 end
+
+local MINUTE, HOUR, DAY = 60, 3600, 86400
+
+-- "5 min ago", "3 h ago"... : the largest unit that fits, below the next step
+local AGO_STEPS = {
+	{ below = HOUR, unit = MINUTE, text = "%d min ago" },
+	{ below = DAY, unit = HOUR, text = "%d h ago" },
+	{ below = 60 * DAY, unit = DAY, text = "%d d ago" },
+	{ below = 730 * DAY, unit = 30 * DAY, text = "%d months ago" },
+	{ below = math.huge, unit = 365 * DAY, text = "%d years ago" },
+}
 
 function G.Ago(t)
-	local d = G.Now() - (t or 0)
-	if d < 3600 then
-		return format(L["%d min ago"], math.max(1, floor(d / 60)))
-	elseif d < 86400 then
-		return format(L["%d h ago"], floor(d / 3600))
-	elseif d < 86400 * 60 then
-		return format(L["%d d ago"], floor(d / 86400))
-	elseif d < 86400 * 730 then
-		return format(L["%d months ago"], floor(d / (86400 * 30)))
+	local elapsed = G.Now() - (t or 0)
+	for _, step in ipairs(AGO_STEPS) do
+		if elapsed < step.below then
+			return format(L[step.text], math.max(1, floor(elapsed / step.unit)))
+		end
 	end
-	return format(L["%d years ago"], floor(d / (86400 * 365)))
 end
 
--- "2 d 4 h", "3 h 10 min", "12 min"
+-- "2 d 4 h", "3 h 10 min", "12 min": the two largest units
 function G.Duration(sec)
-	sec = math.max(0, floor(sec))
-	local d, h, m = floor(sec / 86400), floor(sec / 3600) % 24, floor(sec / 60) % 60
-	if d > 0 then
-		return format("%d d %d h", d, h)
-	elseif h > 0 then
-		return format("%d h %d min", h, m)
+	local total = math.max(0, floor(sec))
+	local days = floor(total / DAY)
+	local hours = floor((total - days * DAY) / HOUR)
+	local minutes = floor((total % HOUR) / MINUTE)
+	if days > 0 then
+		return days .. " d " .. hours .. " h"
 	end
-	return format("%d min", math.max(1, m))
+	if hours > 0 then
+		return hours .. " h " .. minutes .. " min"
+	end
+	return math.max(1, minutes) .. " min"
 end
 
 function G.DateTime(t)
@@ -209,15 +248,16 @@ G.SOUNDS = {
 	{ "none", L["No sound"] },
 }
 
+local soundKitOf = {} -- [key] = SOUNDKIT name
+for _, s in ipairs(G.SOUNDS) do
+	soundKitOf[s[1]] = s[3]
+end
+
 function G.PlaySound(key)
-	for _, s in ipairs(G.SOUNDS) do
-		if s[1] == key and s[3] then
-			local id = SOUNDKIT and SOUNDKIT[s[3]]
-			if id then
-				PlaySound(id, "Master")
-			end
-			return
-		end
+	local kit = soundKitOf[key]
+	local id = kit and SOUNDKIT and SOUNDKIT[kit]
+	if id then
+		PlaySound(id, "Master")
 	end
 end
 
@@ -249,6 +289,8 @@ G.DEFAULTS = {
 	bankTrustRank = -1, -- accept shared bank history from anyone in the guild (can be limited in the options)
 	-- ventana
 	scale = 1,
+	minimapButton = true,
+	minimapAngle = 200,
 }
 
 local function InitDB()
@@ -262,12 +304,16 @@ local function InitDB()
 	elseif db.v ~= 2 then
 		db = { v = 2 }
 	end
-	db.opts = db.opts or {}
-	db.prof = db.prof or {}
-	db.bank = db.bank or {}
-	for k, v in pairs(G.DEFAULTS) do
-		if db.opts[k] == nil then
-			db.opts[k] = v
+	for _, part in ipairs({ "opts", "prof", "bank" }) do
+		if type(db[part]) ~= "table" then
+			db[part] = {}
+		end
+	end
+	-- options the player never changed take the default (also new options after an update)
+	local opts = db.opts
+	for key, default in pairs(G.DEFAULTS) do
+		if opts[key] == nil then
+			opts[key] = default
 		end
 	end
 	-- options version 3: undoes the change of an early 0.3.1 build, which moved "anyone" to "officers"

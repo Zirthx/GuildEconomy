@@ -17,47 +17,91 @@ local function DB()
 	return db and db.vendors
 end
 
--- Material de artesania (clase "Mercancias") o componente de alguna receta conocida
+local TRADE_GOODS = Enum and Enum.ItemClass and Enum.ItemClass.Tradegoods or 7
+
+-- Every reagent of the recipes known in the guild (built when first needed)
 local reagentSet
-local function IsReagent(item)
-	local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(item)
-	if classID == 7 then
-		return true
+local function KnownReagents()
+	if reagentSet then
+		return reagentSet
 	end
-	if not reagentSet then
-		reagentSet = {}
-		local db = P.DB()
-		for rid in pairs(db and db.out or {}) do
-			for _, r in ipairs(P.Reagents(rid)) do
-				reagentSet[r.item] = true
-			end
+	reagentSet = {}
+	local db = P.DB()
+	for rid in pairs(db and db.out or {}) do
+		for _, r in ipairs(P.Reagents(rid)) do
+			reagentSet[r.item] = true
 		end
 	end
-	return reagentSet[item] == true
+	return reagentSet
 end
 
-local function Here()
-	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-	local pos = map and C_Map.GetPlayerMapPosition(map, "player")
-	if not pos then
+-- A crafting material ("Trade Goods") or a reagent of some known recipe
+local function IsReagent(item)
+	return select(6, C_Item.GetItemInfoInstant(item)) == TRADE_GOODS or KnownReagents()[item] == true
+end
+
+-- Where I am standing (in front of the vendor): map and x, y from 0 to 10000, or nil (instances...)
+local function StandingAt()
+	if not (C_Map and C_Map.GetBestMapForUnit) then
 		return nil
 	end
-	local x, y = pos:GetXY()
-	if not (x and y) or (x == 0 and y == 0) then
+	local map = C_Map.GetBestMapForUnit("player")
+	local spot = map and C_Map.GetPlayerMapPosition(map, "player")
+	local x, y
+	if spot then
+		x, y = spot:GetXY()
+	end
+	if not (x and y) or x + y == 0 then
 		return nil
 	end
 	return map, floor(x * 10000 + 0.5), floor(y * 10000 + 0.5)
 end
 
-local function ItemPrice(i)
-	if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
-		local info = C_MerchantFrame.GetItemInfo(i)
-		if info then
-			return info.price, info.stackCount, info.numAvailable, info.hasExtendedCost
-		end
+-- What the vendor sells in slot i: { item, price, stack, limited, special }, or nil
+local function Offer(i)
+	local item = GetMerchantItemID(i)
+	if not item then
+		return nil
+	end
+	local offer = { item = item }
+	local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo and C_MerchantFrame.GetItemInfo(i)
+	if info then
+		offer.price, offer.stack = info.price, info.stackCount
+		offer.limited, offer.special = (info.numAvailable or -1) ~= -1, info.hasExtendedCost
 	elseif GetMerchantItemInfo then
-		local _, _, price, qty, avail, _, _, ext = GetMerchantItemInfo(i)
-		return price, qty, avail, ext
+		local values = { GetMerchantItemInfo(i) }
+		offer.price, offer.stack = values[3], values[4]
+		offer.limited, offer.special = (values[5] or -1) ~= -1, values[8]
+	else
+		return nil
+	end
+	return offer
+end
+
+-- Price of one unit, when it is a reagent sold for gold in unlimited quantity
+local function UnitPrice(offer)
+	if offer.special or offer.limited or not offer.price or offer.price <= 0 then
+		return nil
+	end
+	if not IsReagent(offer.item) then
+		return nil
+	end
+	local each = offer.price / math.max(1, offer.stack or 1)
+	return math.max(1, floor(each + 0.5))
+end
+
+-- Sends the entries in as few messages as fit, separated by ";"
+local function SendEntries(entries)
+	local batch = ""
+	for _, entry in ipairs(entries) do
+		if batch ~= "" and #batch + 1 + #entry > 238 then
+			P.Send("BULK", "V", batch)
+			batch = ""
+		end
+		batch = batch == "" and entry or (batch .. ";" .. entry)
+	end
+	if batch ~= "" then
+		P.Send("BULK", "V", batch)
 	end
 end
 
@@ -66,42 +110,21 @@ local function ScanMerchant()
 	if not (db and GetMerchantNumItems and GetMerchantItemID) then
 		return
 	end
-	local npc = UnitName("npc") or "?"
-	local zone = (GetZoneText and GetZoneText()) or ""
-	local map, x, y = Here()
-	local changed = {}
+	local here = { n = UnitName("npc") or "?", z = (GetZoneText and GetZoneText()) or "" }
+	here.m, here.x, here.y = StandingAt()
+	local news = {}
 	for i = 1, GetMerchantNumItems() do
-		local item = GetMerchantItemID(i)
-		local price, stack, avail, ext = ItemPrice(i)
-		-- solo con oro, sin limite de existencias
-		if item and price and price > 0 and not ext and (avail or -1) == -1 and IsReagent(item) then
-			local unit = math.max(1, floor(price / math.max(1, stack or 1) + 0.5))
-			local cur = db[item]
-			if not cur or cur.p ~= unit or cur.n ~= npc or cur.m ~= map then
-				db[item] = { p = unit, n = npc, z = zone, m = map, x = x, y = y, mine = true }
-				changed[#changed + 1] = item
-			end
+		local offer = Offer(i)
+		local price = offer and UnitPrice(offer)
+		local saved = price and db[offer.item]
+		if price and not (saved and saved.p == price and saved.n == here.n and saved.m == here.m) then
+			db[offer.item] = { p = price, n = here.n, z = here.z, m = here.m, x = here.x, y = here.y, mine = true }
+			news[#news + 1] = table.concat({ offer.item, price, here.m or 0, here.x or 0, here.y or 0,
+				G.Clean(here.n), G.Clean(here.z) }, "=")
 		end
 	end
-	if #changed > 0 and P.started then
-		local parts = {}
-		for _, item in ipairs(changed) do
-			local v = db[item]
-			parts[#parts + 1] = table.concat({ item, v.p, v.m or 0, v.x or 0, v.y or 0, G.Clean(v.n), G.Clean(v.z) }, "=")
-		end
-		-- un mensaje por grupo de entradas que quepa
-		local msg, len = {}, 2
-		for _, p in ipairs(parts) do
-			if len + #p + 1 > 240 and #msg > 0 then
-				P.Send("BULK", "V", table.concat(msg, ";"))
-				msg, len = {}, 2
-			end
-			msg[#msg + 1] = p
-			len = len + #p + 1
-		end
-		if #msg > 0 then
-			P.Send("BULK", "V", table.concat(msg, ";"))
-		end
+	if #news > 0 and P.started then
+		SendEntries(news)
 	end
 end
 
@@ -159,7 +182,7 @@ end
 function P.GuideToVendor(item)
 	local v = P.VendorInfo(item)
 	if not (v and v.m and v.x and v.y) then
-		return G.Print(L["That vendor's location is unknown: it is recorded when a guild member opens their window."])
+		return G.Print(L["No position saved for that vendor yet. It gets saved the first time someone in the guild talks to them."])
 	end
 	if not (C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(v.m)) then
 		return G.Print(L["A waypoint can't be set on that map."])
