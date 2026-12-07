@@ -85,9 +85,28 @@ end
 local PICKUP_DELAY, NEXT_DELAY, RETRY_DELAY, MAX_RETRIES = 0.15, 0.35, 0.3, 10
 local moving = false
 
+local function LastBag()
+	return NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+end
+
+-- Empty slot of an ordinary bag (not a profession bag): bag, slot
+local function EmptyBagSlot()
+	for bag = 0, LastBag() do
+		local _, family = C_Container.GetContainerNumFreeSlots(bag)
+		if family == 0 then
+			for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+				if not C_Container.GetContainerItemInfo(bag, slot) then
+					return bag, slot
+				end
+			end
+		end
+	end
+	return nil
+end
+
 -- First stack of the item in the bags that isn't locked: bag, slot, size
 local function LocateStack(item)
-	local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+	local lastBag = LastBag()
 	for bag = 0, lastBag do
 		local slots = C_Container.GetContainerNumSlots(bag) or 0
 		for slot = 1, slots do
@@ -160,7 +179,17 @@ function P.PlaceItems(items, dest, done)
 		if slot == nil then
 			return Stop(false, L["No free slots left: send this and press the button again for the rest."])
 		end
-		local bag, bagSlot, size = LocateStack(job.item)
+		local bag, bagSlot, size
+		if job.split then
+			-- the part split off a bigger stack, left in its own bag slot: wait until it is there
+			local info = C_Container.GetContainerItemInfo(job.split[1], job.split[2])
+			if info and not info.isLocked and info.itemID == job.item then
+				bag, bagSlot, size = job.split[1], job.split[2], info.stackCount or 1
+				job.split = nil
+			end
+		else
+			bag, bagSlot, size = LocateStack(job.item)
+		end
 		if bag == nil then
 			-- stacks stay locked for a moment after the previous move
 			job.retries = job.retries + 1
@@ -173,10 +202,23 @@ function P.PlaceItems(items, dest, done)
 		local amount = math.min(size, job.left)
 		if amount == size then
 			C_Container.PickupContainerItem(bag, bagSlot)
-		else
-			C_Container.SplitContainerItem(bag, bagSlot, amount)
+			return C_Timer.After(PICKUP_DELAY, function() Release(slot, job, amount) end)
 		end
-		C_Timer.After(PICKUP_DELAY, function() Release(slot, job, amount) end)
+		-- A split part can't go straight into a mail or a trade: the game would attach the whole
+		-- stack it came from. It is put down in an empty bag slot first, then moved as a stack.
+		local freeBag, freeSlot = EmptyBagSlot()
+		if freeBag == nil then
+			return Stop(false, L["Leave one bag slot free so the stack can be split, then press the button again."])
+		end
+		C_Container.SplitContainerItem(bag, bagSlot, amount)
+		C_Timer.After(PICKUP_DELAY, function()
+			if not CursorHasItem() then
+				return Stop(false, L["The item did not move in time. Press the button once more."])
+			end
+			C_Container.PickupContainerItem(freeBag, freeSlot)
+			job.split = { freeBag, freeSlot }
+			C_Timer.After(NEXT_DELAY, Advance)
+		end)
 	end
 
 	Advance()

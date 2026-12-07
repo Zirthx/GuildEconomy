@@ -148,6 +148,7 @@ if G.LOCALE == "esES" or G.LOCALE == "esMX" then
 	L["Can't find "] = "No se encuentra "
 	L[" in your bags."] = " en tus bolsas."
 	L["The item did not move in time. Press the button once more."] = "El objeto no se ha movido a tiempo. Pulsa el botón otra vez."
+	L["Leave one bag slot free so the stack can be split, then press the button again."] = "Deja un hueco libre en las bolsas para poder dividir la pila y vuelve a pulsar el botón."
 	L["You have (bags + bank)"] = "Tienes (bolsas + banco)"
 	L["For your orders:"] = "Para tus pedidos:"
 	L["An NPC sells this, often for far less than the auction house."] = "Lo vende un PNJ, a menudo por mucho menos que en la casa de subastas."

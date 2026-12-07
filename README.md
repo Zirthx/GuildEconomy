@@ -61,6 +61,9 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
+**0.5.3**
+- Mail and trade: the exact quantity of the order is attached. Before, when part of a stack was needed, the whole stack went in (an order of 1 potion attached all 5). The part is now split into a free bag slot first, so keep one slot free.
+
 **0.5.2**
 - Guild data now spreads from member to member in both directions: recipes, specialisations, profession links and alts of offline members, and the bank history (compared by content, not only by count).
 - Vendors: several are kept per material and the closest one to you is shown, each NPC counted once whatever the game language, with its name in your language when you have seen it.
