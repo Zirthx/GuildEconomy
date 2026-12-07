@@ -63,7 +63,7 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
-**0.4.5**
+**0.5.0**
 - New Home page: orders waiting for you, ready cooldowns, the guild's professions with who is online, recent activity and your net contribution to the guild bank.
 - New look: the addon's own line icons in the menu and pages, and its own style for search fields, dropdowns, checkboxes and the panels next to the auction house, mailbox and trade window.
 - Guild bank page redesigned: a clear balance card, gold in / out / net, a daily chart, and a member card when you search for or click someone.
