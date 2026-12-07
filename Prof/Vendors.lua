@@ -103,18 +103,17 @@ end
 
 local TRADE_GOODS = Enum and Enum.ItemClass and Enum.ItemClass.Tradegoods or 7
 
--- Every reagent of the recipes known in the guild (built when first needed)
-local reagentSet
+-- Every reagent of the recipes known in the guild: built when first needed, and again only once
+-- more recipes are known (P.outVersion), not on every message from the guild
+local reagentSet, reagentVersion
 local function KnownReagents()
-	if reagentSet then
+	if reagentSet and reagentVersion == P.outVersion then
 		return reagentSet
 	end
-	reagentSet = {}
+	reagentSet, reagentVersion = {}, P.outVersion
 	local db = P.DB()
 	for rid in pairs(db and db.out or {}) do
-		for _, r in ipairs(P.Reagents(rid)) do
-			reagentSet[r.item] = true
-		end
+		P.AddReagentItems(rid, reagentSet)
 	end
 	return reagentSet
 end
@@ -341,7 +340,4 @@ end
 
 G.On("MERCHANT_SHOW", function()
 	C_Timer.After(0.3, ScanMerchant)
-end)
-G.Listen("ProfDataChanged", function()
-	reagentSet = nil
 end)

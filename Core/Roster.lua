@@ -62,16 +62,26 @@ function G.Colored(key, fallbackClass)
 	return G.ClassHex(key, fallbackClass) .. (key or "?") .. "|r"
 end
 
+-- Asked for all the time: kept once known, and forgotten when I join or leave a guild
+local guildName
 function G.GuildName()
 	if not IsInGuild() then
+		guildName = nil
 		return nil
+	end
+	if guildName then
+		return guildName
 	end
 	local name = GetGuildInfo("player")
 	if ok(name) and name and name ~= "" then
+		guildName = name
 		return name
 	end
 	return nil
 end
+G.On("PLAYER_GUILD_UPDATE", function()
+	guildName = nil
+end)
 
 function G.RankOf(key)
 	local r = G.roster[key]

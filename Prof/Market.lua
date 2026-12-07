@@ -10,7 +10,7 @@ local _, G = ...
 local L = G.L
 local P, W = G.Prof, G.W
 
-local format, floor = string.format, math.floor
+local format = string.format
 
 ----------------------------------------------------------------------------------------------------
 -- Necesidades de mis pedidos

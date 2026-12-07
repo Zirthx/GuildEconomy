@@ -280,11 +280,6 @@ function P.SetOrderStatus(o, status)
 	G.Notify("OrdersChanged")
 end
 
-function P.IgnoreOrder(o)
-	o.ignored = true
-	G.Notify("OrdersChanged")
-end
-
 function P.DeleteOrder(o)
 	local g = P.Guild()
 	if g then

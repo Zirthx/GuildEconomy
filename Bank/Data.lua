@@ -17,7 +17,7 @@ local _, G = ...
 local L = G.L
 local B = G.Bank
 
-local floor, format = math.floor, string.format
+local floor = math.floor
 
 B.MONEY_KINDS = {
 	deposit = L["deposited"],

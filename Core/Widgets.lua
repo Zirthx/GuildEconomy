@@ -575,13 +575,6 @@ function W.Row(b, iconSize)
 	b:SetScript("OnLeave", RowLeave)
 end
 
--- Group header inside a list
-function W.HeaderRow(b)
-	W.Row(b, 1)
-	b.icon:SetTexture(nil)
-	b.text:SetFontObject("GameFontNormalSmall")
-end
-
 function W.Menu(owner, build)
 	if MenuUtil and MenuUtil.CreateContextMenu then
 		MenuUtil.CreateContextMenu(owner, build)
@@ -1072,26 +1065,4 @@ function W.ActionRow(b, actionText, actionWidth)
 	b.action:SetText(actionText or "")
 	b.action:SetWidth(actionWidth or math.max(64, b.action:GetFontString():GetStringWidth() + 20))
 	return b.action
-end
-
--- Small button inside a row
-function W.RowButton(row, key, text, width)
-	row.buttons = row.buttons or {}
-	local b = row.buttons[key]
-	if not b then
-		b = W.Button(row, "", width or 64, 18)
-		row.buttons[key] = b
-	end
-	b:SetWidth(width or 64)
-	b:SetText(text)
-	b:Show()
-	return b
-end
-
-function W.HideRowButtons(row)
-	for _, b in pairs(row.buttons or {}) do
-		b:Hide()
-		b:ClearAllPoints()
-		b:SetScript("OnClick", nil)
-	end
 end

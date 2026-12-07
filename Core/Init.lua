@@ -144,52 +144,45 @@ local COIN = {
 	c = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:1:0|t",
 }
 
--- Money with coin icons: gold, silver and copper, always the exact amount (only the coins that are
--- 0 are left out: "12g 5c"). exact = true writes "0c" for nothing instead of "-".
-function G.Money(copper, exact)
-	if not copper or copper == 0 then
-		return exact and ("0" .. COIN.c) or "-"
-	end
-	local sign = copper < 0 and "-" or ""
-	copper = math.abs(copper)
-	local g, s, c = floor(copper / 10000), floor(copper / 100) % 100, floor(copper % 100)
-	local parts = {}
-	if g > 0 then
-		parts[#parts + 1] = Thousands(g) .. COIN.g
-	end
-	if s > 0 then
-		parts[#parts + 1] = s .. COIN.s
-	end
-	if c > 0 then
-		parts[#parts + 1] = c .. COIN.c
-	end
-	return sign .. table.concat(parts, " ")
-end
-
 -- The same with bigger coins, for the large figures of the summary cards
 local BIG_COIN = {
 	g = "|TInterface\\MoneyFrame\\UI-GoldIcon:16:16:2:0|t",
 	s = "|TInterface\\MoneyFrame\\UI-SilverIcon:16:16:2:0|t",
 	c = "|TInterface\\MoneyFrame\\UI-CopperIcon:16:16:2:0|t",
 }
-function G.MoneyBig(copper)
-	if not copper or copper == 0 then
-		return "0" .. BIG_COIN.c
-	end
+
+-- Gold, silver and copper with the coins given, always the exact amount (only the coins that are
+-- 0 are left out: "12g 5c")
+local function Coins(copper, coin)
 	local sign = copper < 0 and "-" or ""
 	copper = math.abs(copper)
 	local g, s, c = floor(copper / 10000), floor(copper / 100) % 100, floor(copper % 100)
 	local parts = {}
 	if g > 0 then
-		parts[#parts + 1] = Thousands(g) .. BIG_COIN.g
+		parts[#parts + 1] = Thousands(g) .. coin.g
 	end
 	if s > 0 then
-		parts[#parts + 1] = s .. BIG_COIN.s
+		parts[#parts + 1] = s .. coin.s
 	end
 	if c > 0 then
-		parts[#parts + 1] = c .. BIG_COIN.c
+		parts[#parts + 1] = c .. coin.c
 	end
 	return sign .. table.concat(parts, " ")
+end
+
+-- Money with coin icons. exact = true writes "0c" for nothing instead of "-".
+function G.Money(copper, exact)
+	if not copper or copper == 0 then
+		return exact and ("0" .. COIN.c) or "-"
+	end
+	return Coins(copper, COIN)
+end
+
+function G.MoneyBig(copper)
+	if not copper or copper == 0 then
+		return "0" .. BIG_COIN.c
+	end
+	return Coins(copper, BIG_COIN)
 end
 
 local MINUTE, HOUR, DAY = 60, 3600, 86400
@@ -284,8 +277,7 @@ G.DEFAULTS = {
 	bankRepairsInNet = true,
 	bankGroupAlts = true,
 	bankTrustRank = -1, -- accept shared bank history from anyone in the guild (can be limited in the options)
-	-- ventana
-	scale = 1,
+	-- boton del minimapa
 	minimapButton = true,
 	minimapAngle = 200,
 }
@@ -308,8 +300,8 @@ local function InitDB()
 	end
 	-- options the player never changed take the default (also new options after an update)
 	local opts = db.opts
-	-- options that no longer exist (the additions to the game's item tooltips were removed)
-	opts.tooltipCrafters, opts.tooltipMax, opts.tooltipVendor = nil, nil, nil
+	-- options that no longer exist (the additions to the game's item tooltips, the window scale)
+	opts.tooltipCrafters, opts.tooltipMax, opts.tooltipVendor, opts.scale = nil, nil, nil, nil
 	for key, default in pairs(G.DEFAULTS) do
 		if opts[key] == nil then
 			opts[key] = default

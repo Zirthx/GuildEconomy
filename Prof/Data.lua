@@ -29,28 +29,38 @@ local DB_TABLES = {
 	"all", "vendors", "cdRecipes",
 }
 
+-- Called all the time: its tables are made once (none of them is ever removed afterwards)
+local readyDB
 function P.DB()
 	local db = G.db and G.db.prof
-	if db then
+	if db and db ~= readyDB then
 		for _, name in ipairs(DB_TABLES) do
 			if not db[name] then
 				db[name] = {}
 			end
 		end
+		readyDB = db
 	end
 	return db
 end
 
+-- My guild's data, kept at hand while it is the same guild
+local guildName, guildData
 function P.Guild()
 	local db, name = P.DB(), G.GuildName()
 	if not (db and name) then
 		return nil
 	end
-	local g = db.guilds[name] or {}
+	local g = db.guilds[name]
+	if g and name == guildName and g == guildData then
+		return g
+	end
+	g = g or {}
 	db.guilds[name] = g
 	g.members = g.members or {}
 	g.mine = g.mine or {}
 	g.orders = g.orders or {}
+	guildName, guildData = name, g
 	return g
 end
 
@@ -378,25 +388,47 @@ end
 -- Recipes: game data (also valid for other members' recipes)
 ----------------------------------------------------------------------------------------------------
 
--- The game's description of a recipe (output, reagents, yield). Kept once it is complete.
-local schematics = {}
-local function Schematic(rid)
-	local s = schematics[rid]
-	if s then
-		return s
-	end
+-- The game's full description of a recipe: a big nested table, never kept as it is
+local function ReadSchematic(rid)
 	local T = C_TradeSkillUI
 	if not (T and T.GetRecipeSchematic) then
 		return nil
 	end
 	local good, result = pcall(T.GetRecipeSchematic, rid, false)
-	if not (good and type(result) == "table") then
+	if good and type(result) == "table" then
+		return result
+	end
+	return nil
+end
+
+local NONE = {}
+
+-- Only what the addon uses of it: { yield, reagents = { { item, qty }, ... } } (optional slots
+-- left out). Kept once complete; only asked for recipes shown in detail or ordered.
+local described = {}
+local function Describe(rid)
+	local d = described[rid]
+	if d then
+		return d
+	end
+	local s = ReadSchematic(rid)
+	if not s then
 		return nil
 	end
-	if result.outputItemID or result.reagentSlotSchematics then
-		schematics[rid] = result
+	local reagents = {}
+	for _, slot in ipairs(s.reagentSlotSchematics or {}) do
+		local first = slot.reagents and slot.reagents[1]
+		local qty = slot.quantityRequired or 0
+		if first and first.itemID and qty > 0 and slot.required ~= false then
+			reagents[#reagents + 1] = { item = first.itemID, qty = qty }
+		end
 	end
-	return result
+	local n = s.quantityMin
+	d = { yield = (n and n > 0) and n or 1, reagents = reagents }
+	if s.outputItemID or s.reagentSlotSchematics then
+		described[rid] = d
+	end
+	return d
 end
 
 function P.RecipeExists(rid)
@@ -409,14 +441,17 @@ function P.RecipeOutput(rid)
 	if known then
 		return known
 	end
-	local s = Schematic(rid)
+	-- the answer is saved in db.out, so the game's description itself is not kept
+	local s = ReadSchematic(rid)
 	local item = s and s.outputItemID or 0
 	-- only remembered once the game knows the recipe (otherwise it is asked again later)
 	if db and (item > 0 or P.RecipeExists(rid)) then
 		db.out[rid] = item
+		P.outVersion = P.outVersion + 1 -- a recipe more is known (see Vendors.lua)
 	end
 	return item
 end
+P.outVersion = 0
 
 function P.RecipeName(rid)
 	local name = NonEmpty(C_Spell.GetSpellName(rid))
@@ -476,31 +511,34 @@ function P.RecipeCategory(rid)
 end
 
 -- Required reagents: { { item = id, qty = n }, ... } (optional slots are left out)
-function P.Reagents(rid)
-	local s = Schematic(rid)
-	local out = {}
-	if not (s and s.reagentSlotSchematics) then
-		return out
+-- Adds a recipe's reagent items to set[item] = true, without keeping anything per recipe
+-- (used to go over every known recipe at once)
+function P.AddReagentItems(rid, set)
+	local d = described[rid]
+	if d then
+		for _, r in ipairs(d.reagents) do
+			set[r.item] = true
+		end
+		return
 	end
-	if s.geReagents then
-		return s.geReagents
-	end
-	for _, slot in ipairs(s.reagentSlotSchematics) do
+	local s = ReadSchematic(rid)
+	for _, slot in ipairs(s and s.reagentSlotSchematics or NONE) do
 		local first = slot.reagents and slot.reagents[1]
-		local qty = slot.quantityRequired or 0
-		if first and first.itemID and qty > 0 and slot.required ~= false then
-			out[#out + 1] = { item = first.itemID, qty = qty }
+		if first and first.itemID and (slot.quantityRequired or 0) > 0 and slot.required ~= false then
+			set[first.itemID] = true
 		end
 	end
-	s.geReagents = out
-	return out
+end
+
+function P.Reagents(rid)
+	local d = Describe(rid)
+	return d and d.reagents or NONE
 end
 
 -- How many items one craft makes (at least 1)
 function P.RecipeYield(rid)
-	local s = Schematic(rid)
-	local n = s and s.quantityMin
-	return (n and n > 0) and n or 1
+	local d = Describe(rid)
+	return d and d.yield or 1
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -573,36 +611,30 @@ function P.StationsOf(p)
 	return out
 end
 
--- Workshops of a profession in the guild: { { rid, crafters = { key, ... } }, ... }
-function P.GuildStations(skill)
-	local g, byRid, out = P.Guild(), {}, {}
-	for key, m in pairs(g and g.members or {}) do
-		local p = m.profs and m.profs[skill]
-		for _, rid in ipairs(P.StationsOf(p)) do
-			if not byRid[rid] then
-				byRid[rid] = { rid = rid, crafters = {} }
-				out[#out + 1] = byRid[rid]
-			end
-			table.insert(byRid[rid].crafters, key)
-		end
-	end
-	table.sort(out, function(a, b) return ByLevel(a.rid, b.rid) end)
-	for _, e in ipairs(out) do
-		P.SortCrafters(e.crafters)
-	end
-	return out
-end
-
 ----------------------------------------------------------------------------------------------------
 -- Categories (as in the profession window)
 ----------------------------------------------------------------------------------------------------
 
 -- Categories of a recipe from the top one down to its own: { { id, name, order }, ... }
--- (empty when unknown)
+-- (empty when unknown). Built once per category and shared by its recipes: read only. Built
+-- again when the professions' data changes (names, parents, order).
+local pathOfCat = {}
+local function ForgetPaths()
+	wipe(pathOfCat)
+end
+G.Listen("ProfDataChanged", ForgetPaths)
+G.Listen("TradeSkillScanned", ForgetPaths) -- reading my own window saves categories too
+
 function P.CategoryPath(rid)
 	local db = P.DB()
-	local path = {}
-	local cat, depth = db and db.rcat[rid], 0
+	local first = db and db.rcat[rid] or 0
+	local path = pathOfCat[first]
+	if path then
+		return path
+	end
+	path = {}
+	pathOfCat[first] = path
+	local cat, depth = first, 0
 	while cat and cat ~= 0 and depth < 6 do
 		-- a name in another language: try to get it in mine from my own game first
 		if db.catLoc[cat] ~= G.LOCALE then
@@ -743,12 +775,18 @@ local function Index()
 end
 
 function P.SortCrafters(list)
+	if not G.opts.onlineFirst then
+		table.sort(list)
+		return list
+	end
+	-- who is online is looked up once per crafter, not on every comparison
+	local online = {}
+	for _, key in ipairs(list) do
+		online[key] = P.OnlineChar(key) ~= nil
+	end
 	table.sort(list, function(a, b)
-		if G.opts.onlineFirst then
-			local oa, ob = P.OnlineChar(a) ~= nil, P.OnlineChar(b) ~= nil
-			if oa ~= ob then
-				return oa
-			end
+		if online[a] ~= online[b] then
+			return online[a]
 		end
 		return a < b
 	end)

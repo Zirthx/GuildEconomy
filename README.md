@@ -17,7 +17,7 @@ Every guild member who wants to share data needs the addon. Each member should o
 
 **Professions**
 - Professions, crafters and recipes of the whole guild, with search, online filter and categories.
-- Camp workshops of each crafter, and who has each one in the guild.
+- Camp workshops of each crafter.
 - Recipe details: reagents (what you have and where they are sold) and who can craft it.
 - "Missing": recipes nobody in the guild has learned yet.
 - Shift-click a crafter to link their profession.
@@ -60,6 +60,10 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.5.4**
+- Uses much less memory: only the few details the addon needs of each recipe are kept, instead of the game's whole description of every recipe in the guild.
+- Lighter: opening a vendor no longer goes through every known recipe each time, and lists of crafters and recipes are sorted and built with less work.
 
 **0.5.3**
 - Mail and trade: the exact quantity of the order is attached. Before, when part of a stack was needed, the whole stack went in (an order of 1 potion attached all 5). The part is now split into a free bag slot first, so keep one slot free.
