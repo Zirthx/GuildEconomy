@@ -9,7 +9,8 @@
 --   G.db.prof.out[recipe]  = crafted item (0 = none, e.g. enchants)
 --   G.db.prof.rcat[recipe] = category; G.db.prof.cats[category] = name
 --   G.db.prof.all[skill]   = { list = { [recipe] = category }, mine = read by my own game }
---   G.db.prof.vendors[item] = { p = price, n = vendor, z = zone, m = map, x, y, mine }
+--   G.db.prof.vendors[item] = { [npc] = { p = price, n = vendor, z = zone, m = map, x, y, t, loc, mine } }
+--                             (several vendors per material: see Prof\Vendors.lua)
 
 local _, G = ...
 local P = G.Prof
@@ -707,7 +708,7 @@ local function RecordCategory(db, cat, seen, nextOrder)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Indexes: item -> who crafts it, recipe -> who knows it
+-- Index: recipe -> who knows it
 ----------------------------------------------------------------------------------------------------
 
 local index
@@ -717,9 +718,9 @@ function P.InvalidateIndex()
 end
 
 local function BuildIndex()
-	index = { byItem = {}, byRecipe = {} }
-	local g, db = P.Guild(), P.DB()
-	if not (g and db) then
+	index = { byRecipe = {} }
+	local g = P.Guild()
+	if not g then
 		return index
 	end
 	for key, m in pairs(g.members) do
@@ -731,11 +732,6 @@ local function BuildIndex()
 					index.byRecipe[rid] = list
 				end
 				list[#list + 1] = key
-				local item = db.out[rid]
-				if item and item > 0 then
-					index.byItem[item] = index.byItem[item] or {}
-					index.byItem[item][key] = rid
-				end
 			end
 		end
 	end
@@ -762,18 +758,6 @@ end
 function P.CraftersOfRecipe(rid)
 	local out = {}
 	for _, k in ipairs(Index().byRecipe[rid] or {}) do
-		out[#out + 1] = k
-	end
-	return P.SortCrafters(out)
-end
-
-function P.CraftersOfItem(item)
-	local byItem = Index().byItem[item]
-	if not byItem then
-		return {} -- most items: nobody crafts them
-	end
-	local out = {}
-	for k in pairs(byItem) do
 		out[#out + 1] = k
 	end
 	return P.SortCrafters(out)

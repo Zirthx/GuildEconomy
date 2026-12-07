@@ -27,6 +27,7 @@ end
 local SECTIONS = {
 	{ "General", {
 		{ "minimapButton", "Minimap button", "Shows the Guild Economy button on the edge of the minimap. Drag it to move it around." },
+		{ "onlineFirst", "Online first", "Lists online crafters before offline ones." },
 	} },
 	{ "Orders", {
 		{ "orderAlerts", "Order alerts", "Tells you in the chat about your orders: one placed with you, and yours being accepted, crafted, declined or cancelled." },
@@ -36,11 +37,6 @@ local SECTIONS = {
 	{ "Cooldowns", {
 		{ "remind", "Cooldown ready alert", "When a crafting cooldown of this character or of your alts ends, you get a chat line, a warning in the middle of the screen and a sound." },
 		{ "remindSound", "Alert sound", "Played when a cooldown ends.", choices = SoundChoices, kind = "string", preview = true },
-	} },
-	{ "Item tooltips", {
-		{ "tooltipCrafters", "Who crafts it", "Adds to an item's tooltip the guild members able to make it, wherever you see the item." },
-		{ "tooltipVendor", "Who sells it", "Adds the vendor, zone and unit price to the tooltip of materials sold by NPCs." },
-		{ "onlineFirst", "Online first", "Lists online crafters before offline ones." },
 	} },
 	{ "Guild bank", {
 		{ "bankAutoRead", "Read the logs at every bank visit", "Every time you open the guild bank, its gold and item logs are read." },

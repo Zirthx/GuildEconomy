@@ -9,8 +9,14 @@
 --      registro de objeto:  i,hora,tipo,quien,objeto,cantidad,pestana,destino
 --   (hora = horas desde 1970, en base 36)
 --
+--   S~diaInicial~h.h.h...        huella del contenido de cada dia (base 36): with the same number of
+--                                records but different ones, each side has something the other lacks
+--
 -- Quien tiene mas movimientos de un dia que otro se los envia, tras una espera al azar que se
 -- cancela si otro miembro los envia antes. Lo que lees tu se envia al momento.
+-- After receiving a day, if I have records of it the sender didn't send, I announce what I have
+-- again, so they (and whoever else lacks them) get them too: the history spreads from member to
+-- member until everyone has the same.
 
 local _, G = ...
 local B = G.Bank
@@ -111,32 +117,56 @@ end
 -- Resumen por dias
 ----------------------------------------------------------------------------------------------------
 
+-- Only records that another member can take are counted and fingerprinted (the same rules as
+-- Decode): otherwise a record nobody can receive would make two members differ forever
+local function Shareable(kind, r)
+	if kind == "money" then
+		return MONEY_CODE[r.k] ~= nil and (r.a or 0) <= 1e11
+	end
+	return ITEM_CODE[r.k] ~= nil and (r.w or "") ~= "" and (r.c or 0) <= 10000
+end
+
+-- Fingerprint of one record, without its time: two members may have read the same record with an
+-- hour of difference (B.Merge takes them as the same)
+local HASH_MOD = 1296 -- two base-36 digits
+local function RecordHash(kind, r)
+	local s = B.Sig(kind, r)
+	local h = 0
+	for c = 1, #s do
+		h = (h * 31 + s:byte(c)) % 65521
+	end
+	return h
+end
+
 -- Every member's digest is compared with mine, and counting means going through the whole history:
--- the counts are kept until the history grows or the day changes
+-- the counts (and the fingerprint of each day: the sum of its records', so the order doesn't
+-- matter) are kept until the history grows or the day changes
 local countsCache = {}
 local function Counts(g)
 	local first = Day(G.Now()) - DAYS + 1
 	local stamp = tostring(g) .. ":" .. first .. ":" .. #g.money .. ":" .. #g.items
 	if countsCache.stamp == stamp then
-		return first, countsCache.counts
+		return first, countsCache.counts, countsCache.hashes
 	end
-	local counts = {}
-	countsCache.stamp, countsCache.counts = stamp, counts
+	local counts, hashes = {}, {}
+	countsCache.stamp, countsCache.counts, countsCache.hashes = stamp, counts, hashes
 	for i = 1, DAYS do
-		counts[i] = 0
+		counts[i], hashes[i] = 0, 0
 	end
-	for _, list in ipairs({ g.money, g.items }) do
+	for kind, list in pairs({ money = g.money, items = g.items }) do
 		for _, r in ipairs(list) do
 			local i = Day(r.t) - first + 1
-			if i >= 1 and i <= DAYS then
+			if i >= 1 and i <= DAYS and Shareable(kind, r) then
 				counts[i] = counts[i] + 1
+				hashes[i] = (hashes[i] + RecordHash(kind, r)) % HASH_MOD
 			end
 		end
 	end
-	return first, counts
+	return first, counts, hashes
 end
 
 local lastDigest = 0
+local digestLater -- timer: a digest asked for during the 30 s pause is sent when it ends
 function B.SendDigest(force)
 	local g = B.Guild(false)
 	if not (Enabled() and g) then
@@ -144,15 +174,28 @@ function B.SendDigest(force)
 	end
 	local now = GetTime()
 	if not force and now - lastDigest < 30 then
+		if not digestLater then
+			digestLater = C_Timer.NewTimer(30 - (now - lastDigest) + math.random() * 3, function()
+				digestLater = nil
+				B.SendDigest(false)
+			end)
+		end
 		return false
 	end
+	if digestLater then
+		digestLater:Cancel()
+		digestLater = nil
+	end
 	lastDigest = now
-	local first, counts = Counts(g)
-	local parts = {}
-	for i, n in ipairs(counts) do
-		parts[i] = B36(n)
+	local first, counts, hashes = Counts(g)
+	local parts, marks = {}, {}
+	for i = 1, DAYS do
+		parts[i] = B36(counts[i])
+		marks[i] = B36(hashes[i])
 	end
 	G.Send(PREFIX, "D~" .. B36(first) .. "~" .. table.concat(parts, "."), "BULK")
+	-- right after it, so whoever reads it already has my counts (older versions ignore it)
+	G.Send(PREFIX, "S~" .. B36(first) .. "~" .. table.concat(marks, "."), "BULK")
 	return true
 end
 
@@ -203,6 +246,9 @@ end
 -- Recepcion
 ----------------------------------------------------------------------------------------------------
 
+-- The last digest of each member, for their day fingerprints that come right after it
+local digests = {} -- [sender] = { start = day, counts = { n, ... }, at = GetTime() }
+
 local function OnDigest(sender, startText, list)
 	local g = B.Guild()
 	local start = FromB36(startText or "")
@@ -211,11 +257,14 @@ local function OnDigest(sender, startText, list)
 	end
 	local first, mine = Counts(g)
 	local theirs = { strsplit(".", list) }
+	local seen = { start = start, counts = {}, at = GetTime() }
+	digests[sender] = seen
 	local iHaveLess = false
 	for i = 1, DAYS do
 		local d = start + i - 1
 		local j = d - first + 1
 		local their = FromB36(theirs[i] or "") or 0
+		seen.counts[i] = their
 		if j >= 1 and j <= DAYS then
 			if mine[j] > their then
 				SchedulePush(d)
@@ -230,9 +279,57 @@ local function OnDigest(sender, startText, list)
 	end
 end
 
+-- Day fingerprints, after the digest: on a day with the same number of records on both sides but a
+-- different fingerprint, the records differ. I send mine of that day; they will have more then,
+-- and say so (see OnRecords), so I get theirs too.
+local function OnHashes(sender, startText, list)
+	local g = B.Guild()
+	local start = FromB36(startText or "")
+	local seen = digests[sender]
+	if not (g and start and list and seen and seen.start == start and GetTime() - seen.at < 120) then
+		return
+	end
+	local first, mine, myHashes = Counts(g)
+	local theirs = { strsplit(".", list) }
+	for i = 1, DAYS do
+		local d = start + i - 1
+		local j = d - first + 1
+		local their = FromB36(theirs[i] or "")
+		if their and j >= 1 and j <= DAYS and mine[j] > 0 and mine[j] == seen.counts[i]
+			and their ~= myHashes[j] then
+			SchedulePush(d)
+		end
+	end
+end
+
 -- Limits for history received from others: far above the real activity of a guild bank
 local MAX_PER_DAY = 1500
 local MAX_TOTAL = 60000
+
+-- What each member has sent me of each day, to know whether I have records of it they lack.
+-- Looked at once the messages stop arriving (a day may come in several), then forgotten.
+local received = {} -- [sender .. "|" .. day] = { sender, day, count, added }
+local CheckReceived = G.Debounce(8, function()
+	local g = B.Guild(false)
+	if not (g and Enabled()) then
+		wipe(received)
+		return
+	end
+	local first, mine = Counts(g)
+	local tell = false
+	for _, e in pairs(received) do
+		local j = e.day - first + 1
+		-- only when they gave me something new: if they hadn't, my extra records of that day are
+		-- ones read with a different date, which B.Merge already takes as the same
+		if e.added > 0 and j >= 1 and j <= DAYS and mine[j] > e.count then
+			tell = true
+		end
+	end
+	wipe(received)
+	if tell then
+		B.SendDigest(false)
+	end
+end)
 
 local function OnRecords(sender, dayText, data)
 	local d = FromB36(dayText or "")
@@ -275,6 +372,12 @@ local function OnRecords(sender, dayText, data)
 	end
 
 	local added = #B.Merge(g.money, money, "money") + #B.Merge(g.items, items, "items")
+	local key = sender .. "|" .. d
+	local e = received[key] or { sender = sender, day = d, count = 0, added = 0 }
+	received[key] = e
+	e.count = e.count + #money + #items
+	e.added = e.added + added
+	CheckReceived()
 	if added > 0 then
 		B.received = (B.received or 0) + added
 		G.Notify("BankChanged")
@@ -306,6 +409,8 @@ G.RegisterComm(PREFIX, function(sender, text)
 	local kind, a, b = strsplit("~", text, 3)
 	if kind == "D" then
 		OnDigest(sender, a, b)
+	elseif kind == "S" then
+		OnHashes(sender, a, b)
 	elseif kind == "R" then
 		OnRecords(sender, a, b)
 	end

@@ -17,6 +17,9 @@
 --   CQ~skill~lang                               asks only for those categories, in a game language
 --   XD~i~n~member:skill:date,...                what I have of everyone (sent when I log in)
 --   XR~member~skill~hash~date~rank~max~icon~i~n~ids  recipes of an offline member, passed on
+--   XQ~i~n~member:skill:date,...                send me what you have newer than these dates
+--   XP~member~skill~date~spec~link              specialisation and link of a list passed on
+--   XA~member~alt,alt                           alts of an offline member, passed on
 --   (pedidos, cooldowns y vendedores: ver Orders.lua, Cooldowns.lua y Vendors.lua)
 
 local _, G = ...
@@ -288,9 +291,15 @@ H.P = function(sender, skill, rank, max, hash, ts, icon, spec)
 	if p.hash ~= hash then
 		Request(sender, skill, hash)
 	end
-	-- lista completa de la profesion: si aun no la tengo, se la pido a quien la tiene
-	-- (it comes with its categories). If I have the list but not the category names in my game's
-	-- language, only those are asked for: any member who has them in that language can answer.
+	P.AskProfessionData(skill)
+	G.Notify("ProfDataChanged")
+end
+
+-- Full recipe list of a profession: if I don't have it yet, I ask whoever has it (it comes with
+-- its categories). If I have the list but not the category names in my game's language, only those
+-- are asked for: any member who has them in that language can answer. Used when a member tells me
+-- about a profession, and when someone passes on the recipes of an offline member.
+function P.AskProfessionData(skill)
 	local db = P.DB()
 	local mine = db and db.all[skill] and db.all[skill].mine
 	if db and not db.all[skill] then
@@ -318,7 +327,6 @@ H.P = function(sender, skill, rank, max, hash, ts, icon, spec)
 			end)
 		end
 	end
-	G.Notify("ProfDataChanged")
 end
 
 -- Someone asks for the category names of a profession in a language ("enUS", "esES"...):
@@ -409,6 +417,7 @@ end
 H.A = function(sender, list)
 	local m = P.Member(sender, true)
 	m.alts = {}
+	m.altsVia = nil -- straight from the owner: a list passed on never replaces it
 	local n = 0
 	for raw in (list or ""):gmatch("[^,]+") do
 		local name = G.SafeName(raw)
@@ -555,17 +564,55 @@ end
 -- online pass me the lists they have that are newer ("XR"), but only for members who are offline:
 -- an online member answers for themselves, as before.
 --
+-- It works both ways: when the digest shows that the one logging in has lists newer than mine, I
+-- ask for them ("XQ"). Several members may need the same ones: each waits a random moment and
+-- leaves out what someone else has already asked for, since the answers reach everyone. Along with
+-- each list go its specialisation and profession link ("XP") and the owner's alts ("XA"), so a
+-- member who logs in later sees the same as one who was there when the owner was online.
+--
 -- What is passed on is never trusted more than the owner: it is only taken for members of the guild
 -- who are offline, never about my own characters, only if it is newer than what I have, and only if
--- the list matches its fingerprint. Anything the owner sends later replaces it.
+-- the list matches its fingerprint. A link is only taken if it carries the owner's own character id.
+-- Anything the owner sends later replaces it.
 ----------------------------------------------------------------------------------------------------
 
-local RELAY_MAX = 40          -- lists one member passes on per digest received
+local RELAY_MAX = 40          -- lists one member passes on (or asks for) per digest received
 local RELAY_MAX_RECIPES = 1500
 local relayWait = {}          -- [owner|skill] = { ts, timer }: my pending relays
+local askWait = {}            -- [owner|skill] = date of mine: lists I am about to ask for
+local askTimer
 
 local function RelayKey(owner, skill)
 	return owner .. "|" .. skill
+end
+
+-- Lists are passed on only for members of the guild who are offline
+local function OfflineInGuild(owner)
+	return owner ~= nil and G.roster[owner] ~= nil and not G.IsOnline(owner)
+end
+
+-- ...and taken (or asked for) only if they are not about my own characters
+local function RelayableOwner(owner)
+	return OfflineInGuild(owner) and not P.IsMine(owner)
+end
+
+-- Date of the recipe list I have for that member's profession (0 = none)
+local function MyListDate(owner, skill)
+	local m = P.Member(owner)
+	local p = m and m.profs[skill]
+	return (p and p.recipes and next(p.recipes)) and (p.ts or 0) or 0
+end
+
+-- A trade link of that member's profession: well-formed, and carrying their own character id
+-- (the roster gives it), so nobody can pass on someone else's link as theirs
+local function OwnersLink(owner, skill, link)
+	if not (type(link) == "string" and #link < 250
+		and (link:match(TRADE_LINK) or link:match(TRADE_LINK_NEW))) then
+		return false
+	end
+	local guid, linkSkill = link:match("Htrade:(Player%-[%x%-]+):%d+:(%d+)|h")
+	local r = G.roster[owner]
+	return guid ~= nil and r ~= nil and r.guid == guid and tonumber(linkSkill) == skill
 end
 
 function P.SendRelayDigest()
@@ -573,9 +620,11 @@ function P.SendRelayDigest()
 	if not (P.started and g) or SentRecently("XD", 60) then
 		return
 	end
+	-- my other characters are included (not the one I'm playing: it answers for itself), so the
+	-- members who have older lists of them can ask me for the new ones
 	local items = {}
 	for key, m in pairs(g.members) do
-		if not P.IsMine(key) then
+		if not G.IsMe(key) then
 			for skill, p in pairs(m.profs or {}) do
 				if (p.ts or 0) > 0 and p.recipes and next(p.recipes) then
 					items[#items + 1] = G.Clean(key) .. ":" .. skill .. ":" .. G.B36(p.ts)
@@ -604,13 +653,73 @@ local function SendRelay(owner, skill)
 	for i, rid in ipairs(ids) do
 		ids[i] = G.B36(rid)
 	end
-	local head = table.concat({ "XR", G.Clean(owner), skill, P.Hash(p.recipes), G.B36(p.ts or 0),
+	local name = G.Clean(owner)
+	local head = table.concat({ "XR", name, skill, P.Hash(p.recipes), G.B36(p.ts or 0),
 		p.rank or 0, p.max or 0, p.icon or 0 }, SEP)
 	P.SendChunks("BULK", head, ids)
+	-- its specialisation and link, when I know them (the link only if it fits in one message)
+	local link = (p.link and #p.link < MAX_LEN - #name - 40) and p.link or ""
+	if (p.spec or "") ~= "" or link ~= "" then
+		SendBulk("XP", name, skill, G.B36(p.ts or 0), p.spec or "", link)
+	end
+	-- and the owner's alts, once per member
+	if not SentRecently("XA" .. owner, 120) then
+		local alts = P.IsMine(owner) and P.AltsOf(owner) or {}
+		if not P.IsMine(owner) then
+			for alt in pairs(m.alts or {}) do
+				alts[#alts + 1] = alt
+			end
+		end
+		table.sort(alts)
+		for a, alt in ipairs(alts) do
+			alts[a] = G.Clean(alt)
+		end
+		local text = table.concat(alts, ",")
+		if text ~= "" and #text < MAX_LEN - #name - 8 then
+			SendBulk("XA", name, text)
+		end
+	end
+end
+
+-- Pass on that list after a random wait, unless another member sends it first (see H.XR)
+local function ScheduleRelay(owner, skill, ts, order)
+	local k = RelayKey(owner, skill)
+	if relayWait[k] or SentRecently("XR" .. k, 120) then
+		return
+	end
+	local wait = { ts = ts }
+	wait.timer = C_Timer.NewTimer(2 + random() * 10 + order * 0.2, function()
+		relayWait[k] = nil
+		SendRelay(owner, skill)
+	end)
+	relayWait[k] = wait
+end
+
+-- Ask for the lists in askWait after a random wait: what someone else asks for in the meantime is
+-- left out (H.XQ), and what has already arrived too (H.XR)
+local function AskSoon()
+	if askTimer then
+		return
+	end
+	askTimer = C_Timer.NewTimer(2 + random() * 6, function()
+		askTimer = nil
+		local items = {}
+		for k, ts in pairs(askWait) do
+			local owner, skill = k:match("^(.+)|(%d+)$")
+			if owner and RelayableOwner(owner) and #items < RELAY_MAX then
+				items[#items + 1] = G.Clean(owner) .. ":" .. skill .. ":" .. G.B36(ts)
+			end
+		end
+		wipe(askWait)
+		if #items > 0 then
+			P.SendChunks("BULK", "XQ", items)
+		end
+	end)
 end
 
 -- Someone logged in and says what they have: I pass on what I have that is newer, about members
 -- who are offline. Each list waits a random moment and is dropped if another member sends it first.
+-- And if they have lists newer than mine, I ask for them.
 H.XD = function(sender, i, n, data)
 	local list = P.Assemble("XD|" .. sender, i, n, data)
 	local g = P.Guild()
@@ -618,11 +727,26 @@ H.XD = function(sender, i, n, data)
 		return
 	end
 	local theirs = {}
+	local wanted = 0
 	for _, s in ipairs(list) do
 		local owner, skill, ts = s:match("^(.+):(%d+):([0-9a-z]+)$")
 		if owner then
-			theirs[RelayKey(owner, skill)] = G.FromB36(ts) or 0
+			ts = G.FromB36(ts) or 0
+			theirs[RelayKey(owner, skill)] = ts
+			-- newer than mine: I ask for it (never about the one who sent the digest: they are online)
+			owner, skill = G.SafeName(owner), tonumber(skill)
+			if owner and skill and owner ~= sender and RelayableOwner(owner) and wanted < RELAY_MAX then
+				local mine = MyListDate(owner, skill)
+				if ts > mine and ts <= G.Now() + 300 then
+					local k = RelayKey(owner, skill)
+					askWait[k] = math.min(askWait[k] or mine, mine)
+					wanted = wanted + 1
+				end
+			end
 		end
+	end
+	if wanted > 0 then
+		AskSoon()
 	end
 	local candidates = {}
 	for key, m in pairs(g.members) do
@@ -640,14 +764,32 @@ H.XD = function(sender, i, n, data)
 	table.sort(candidates, function(a, b) return a.ts > b.ts end)
 	for c = 1, math.min(#candidates, RELAY_MAX) do
 		local e = candidates[c]
-		local k = RelayKey(e.owner, e.skill)
-		if not relayWait[k] and not SentRecently("XR" .. k, 120) then
-			local wait = { ts = e.ts }
-			wait.timer = C_Timer.NewTimer(2 + random() * 10 + c * 0.2, function()
-				relayWait[k] = nil
-				SendRelay(e.owner, e.skill)
-			end)
-			relayWait[k] = wait
+		ScheduleRelay(e.owner, e.skill, e.ts, c)
+	end
+end
+
+-- Someone asks for the lists newer than the dates they give: I pass on those I have. If I was about
+-- to ask for the same ones (as old as theirs, or older), the answer will reach me too: I leave them out.
+H.XQ = function(sender, i, n, data)
+	local list = P.Assemble("XQ|" .. sender, i, n, data)
+	if not list or SentRecently("XQfrom" .. sender, 20) then
+		return
+	end
+	local order = 0
+	for _, s in ipairs(list) do
+		local owner, skill, ts = s:match("^(.+):(%d+):([0-9a-z]+)$")
+		owner, skill, ts = G.SafeName(owner), tonumber(skill), G.FromB36(ts or "")
+		if owner and skill and ts and owner ~= sender then
+			local k = RelayKey(owner, skill)
+			if askWait[k] and ts <= askWait[k] then
+				askWait[k] = nil
+			end
+			-- my own offline characters too: nobody knows their lists better than me
+			local mine = MyListDate(owner, skill)
+			if mine > ts and OfflineInGuild(owner) and order < RELAY_MAX then
+				order = order + 1
+				ScheduleRelay(owner, skill, mine, order)
+			end
 		end
 	end
 end
@@ -659,6 +801,10 @@ H.XR = function(sender, owner, skill, hash, tsText, rank, max, icon, i, n, data)
 		return
 	end
 	local k = RelayKey(owner, skill)
+	-- it is on its way: no need to ask for it
+	if askWait[k] and ts > askWait[k] then
+		askWait[k] = nil
+	end
 	-- someone else is passing on this list (as new as mine, or newer): mine is not needed
 	local wait = relayWait[k]
 	if wait and ts >= wait.ts then
@@ -703,7 +849,61 @@ H.XR = function(sender, owner, skill, hash, tsText, rank, max, icon, i, n, data)
 	m.addon = true
 	P.InvalidateIndex()
 	P.QueueOutputs(recipes)
+	-- the profession's full list and categories, if I don't have them (nobody online may have it)
+	P.AskProfessionData(skill)
 	G.Notify("ProfDataChanged")
+end
+
+-- Specialisation and link of a list passed on: taken for the same list I have (or a newer one, which
+-- would replace it anyway), and never over what the owner told me in person
+H.XP = function(_, owner, skill, tsText, spec, link)
+	owner, skill = G.SafeName(owner), tonumber(skill)
+	local ts = G.FromB36(tsText or "")
+	if not (owner and skill and ts and RelayableOwner(owner)) then
+		return
+	end
+	local m = P.Member(owner)
+	local p = m and m.profs[skill]
+	if not p or (p.ts or 0) > ts then
+		return
+	end
+	local direct = p.via == nil and (p.ts or 0) == ts -- the owner sent me this very list
+	local changed = false
+	local cleanSpec = P.CleanSpec(skill, spec)
+	if cleanSpec and cleanSpec ~= p.spec and not (direct and p.spec) then
+		p.spec, changed = cleanSpec, true
+	end
+	if link and link ~= "" and link ~= p.link and not (direct and p.link) and OwnersLink(owner, skill, link) then
+		p.link, changed = link, true
+	end
+	if changed then
+		G.Notify("ProfDataChanged")
+	end
+end
+
+-- Alts of an offline member, passed on: only when the owner hasn't told me in person. They only
+-- count when both characters list each other (P.AltsOf), as before.
+H.XA = function(_, owner, list)
+	owner = G.SafeName(owner)
+	if not (RelayableOwner(owner) and type(list) == "string") then
+		return
+	end
+	local m = P.Member(owner)
+	if not m or (m.alts and not m.altsVia) then
+		return
+	end
+	local alts, n = {}, 0
+	for raw in list:gmatch("[^,]+") do
+		local name = G.SafeName(raw)
+		if name and name ~= owner and n < 20 then
+			alts[name] = true
+			n = n + 1
+		end
+	end
+	if n > 0 then
+		m.alts, m.altsVia = alts, true
+		G.Notify("ProfDataChanged")
+	end
 end
 
 ----------------------------------------------------------------------------------------------------

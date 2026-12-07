@@ -394,14 +394,12 @@ end
 
 local function RecipeTooltip(owner, rid)
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-	G.skipTooltip = true
 	local item = P.RecipeOutput(rid)
 	if item > 0 then
 		GameTooltip:SetItemByID(item)
 	else
 		GameTooltip:SetSpellByID(rid)
 	end
-	G.skipTooltip = false
 	local crafters = P.CraftersOfRecipe(rid)
 	if #crafters > 0 then
 		GameTooltip:AddLine(" ")
@@ -742,7 +740,6 @@ end
 
 local function CatalogLeave()
 	GameTooltip:Hide()
-	G.skipTooltip = false
 end
 
 -- Every part a catalogue row may need, made once per button (buttons are reused for every kind)

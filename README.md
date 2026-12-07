@@ -21,7 +21,6 @@ Every guild member who wants to share data needs the addon. Each member should o
 - Recipe details: reagents (what you have and where they are sold) and who can craft it.
 - "Missing": recipes nobody in the guild has learned yet.
 - Shift-click a crafter to link their profession.
-- In any item tooltip: who in the guild crafts it and who sells it.
 
 **Orders**
 - Order a recipe from a crafter (quantity, note, and whether you provide the materials).
@@ -61,6 +60,11 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.5.2**
+- Guild data now spreads from member to member in both directions: recipes, specialisations, profession links and alts of offline members, and the bank history (compared by content, not only by count).
+- Vendors: several are kept per material and the closest one to you is shown, each NPC counted once whatever the game language, with its name in your language when you have seen it.
+- Nothing is added to the game's item tooltips any more (the lists of crafters and vendors there could get endless). "Online first" moved to the General options.
 
 **0.5.1**
 - The window is now the only way the addon is shown: the old mode inside the Guild window is gone, which saves memory. The gold coin on the Guild window still opens it.

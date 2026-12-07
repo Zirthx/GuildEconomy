@@ -251,7 +251,6 @@ local function InitAHRow(b, e)
 	b:SetScript("OnClick", nil)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		G.skipTooltip = false
 		GameTooltip:SetItemByID(e.item)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddDoubleLine(L["You have (bags + bank)"], e.have .. " / " .. e.need, 1, 0.82, 0, 1, 1, 1)

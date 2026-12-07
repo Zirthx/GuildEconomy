@@ -269,10 +269,7 @@ end
 ----------------------------------------------------------------------------------------------------
 
 G.DEFAULTS = {
-	-- descripciones emergentes
-	tooltipCrafters = true,
-	tooltipVendor = true,
-	tooltipMax = 6,
+	-- listas de artesanos
 	onlineFirst = true,
 	-- pedidos
 	orderAlerts = true,
@@ -311,6 +308,8 @@ local function InitDB()
 	end
 	-- options the player never changed take the default (also new options after an update)
 	local opts = db.opts
+	-- options that no longer exist (the additions to the game's item tooltips were removed)
+	opts.tooltipCrafters, opts.tooltipMax, opts.tooltipVendor = nil, nil, nil
 	for key, default in pairs(G.DEFAULTS) do
 		if opts[key] == nil then
 			opts[key] = default

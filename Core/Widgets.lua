@@ -544,7 +544,6 @@ end
 
 local function RowLeave()
 	GameTooltip:Hide()
-	G.skipTooltip = false
 end
 
 -- Turns a list button into a standard row: icon, main text, secondary text on the right, hover
