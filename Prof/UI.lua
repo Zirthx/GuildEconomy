@@ -2,8 +2,8 @@
 -- Copyright (c) 2026 Zirthx. MIT License (see LICENSE).
 --
 -- Main panel: a navigation rail on the left (Home, Crafting, Orders, Cooldowns, Bank) and the
--- chosen page on the right. It lives in a side tab of the Guild & Communities window, or in a
--- window of its own, large and resizable.
+-- chosen page on the right, in a window of its own, large and resizable. A coin on the side of the
+-- Guild & Communities window opens it.
 
 local _, G = ...
 local L = G.L
@@ -14,14 +14,9 @@ local format = string.format
 local UI = {}
 P.UI = UI
 
--- Showing the panel inside the guild window is switched off for now: the coin on the guild window
--- opens the separate window. Set to true to bring the docked mode back.
-local DOCKING = false
-
 local panel, window, guildTab
 local pages, pageButtons, pageOrder = {}, {}, {}
 local current = "home"
-local docked = true
 
 ----------------------------------------------------------------------------------------------------
 -- Crafting page: data
@@ -1354,7 +1349,7 @@ end
 -- Main panel: navigation rail on the left, the page and its title on the right
 ----------------------------------------------------------------------------------------------------
 
-local RAIL_WIDE, RAIL_NARROW, NARROW_BELOW, EMBLEM = 172, 48, 820, 34
+local RAIL_WIDTH, EMBLEM = 172, 34
 local rail, titleText, infoText
 
 -- Paints the guild's emblem as the game's guild window does; a guild without a tabard gets the
@@ -1388,8 +1383,6 @@ end
 local NAV = "Interface\\AddOns\\GuildEconomy\\Media\\Nav\\"
 
 local ICONS = {
-	large = { "Interface\\Buttons\\UI-Panel-BiggerButton-Up", "Interface\\Icons\\INV_Misc_Spyglass_02" },
-	dock = { "Interface\\Buttons\\UI-Panel-SmallerButton-Up", "Interface\\Icons\\INV_Misc_Spyglass_02" },
 	sync = NAV .. "sync",
 	options = NAV .. "options",
 	github = NAV .. "github",
@@ -1446,16 +1439,6 @@ local function AddPage(key, label, build)
 	pageOrder[#pageOrder + 1] = key
 end
 
-local Dock, Undock
-
-local function UpdateLargeButton()
-	if not panel then
-		return
-	end
-	panel.big:SetIcon(docked and ICONS.large or ICONS.dock)
-	panel.big.icon:SetTexCoord(0.2, 0.8, 0.2, 0.8)
-end
-
 -- People in the guild with professions, and how many of them use Guild Economy
 local function UpdateRailStatus()
 	local g = P.Guild()
@@ -1471,41 +1454,6 @@ local function UpdateRailStatus()
 	rail.status:SetText(G.ONLINE .. " " .. format(L["%d with Guild Economy"], withAddon))
 	rail.crafters:SetText(format(L["%d crafters in the guild"], total))
 	rail.guild:SetText(G.GuildName() or "")
-end
-
--- Narrow rail (icons only) when the panel is small, as inside the guild window
-local function SetRailNarrow(narrow)
-	if rail.narrow == narrow then
-		return
-	end
-	rail.narrow = narrow
-	rail:SetWidth(narrow and RAIL_NARROW or RAIL_WIDE)
-	rail.guild:SetShown(not narrow)
-	rail.status:SetShown(not narrow)
-	rail.crafters:SetShown(not narrow)
-	for _, b in pairs(pageButtons) do
-		b:SetCompact(narrow)
-	end
-	-- bottom corner: sync, options, GitHub (and the dock button when docking is on), the version under them
-	local buttons = { rail.sync, rail.options, rail.github }
-	if DOCKING then
-		buttons[#buttons + 1] = panel.big
-	end
-	rail.version:ClearAllPoints()
-	rail.version:SetText(narrow and G.VERSION or ("v" .. G.VERSION))
-	if narrow then
-		rail.version:SetPoint("BOTTOM", rail, "BOTTOM", 0, 8)
-	else
-		rail.version:SetPoint("BOTTOMLEFT", rail, "BOTTOMLEFT", 15, 8)
-	end
-	for i, b in ipairs(buttons) do
-		b:ClearAllPoints()
-		if narrow then
-			b:SetPoint("BOTTOM", rail, "BOTTOM", 0, 22 + (#buttons - i) * 28)
-		else
-			b:SetPoint("BOTTOMLEFT", rail, "BOTTOMLEFT", 10 + (i - 1) * 30, 22)
-		end
-	end
 end
 
 -- The addon's web page. The game can't open a browser, so it is shown selected in a small window,
@@ -1555,7 +1503,7 @@ local function BuildRail()
 	rail = CreateFrame("Frame", nil, panel)
 	rail:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -1)
 	rail:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 1, 1)
-	rail:SetWidth(RAIL_WIDE)
+	rail:SetWidth(RAIL_WIDTH)
 	W.Solid(rail, "BACKGROUND", W.COLORS.rail):SetAllPoints()
 	local edge = W.Solid(rail, "BORDER", { 1, 1, 1, 0.07 })
 	edge:SetPoint("TOPRIGHT")
@@ -1601,20 +1549,14 @@ local function BuildRail()
 	rail.github = W.GlyphButton(rail, ICONS.github, 18, "GitHub",
 		L["The addon's page: code, updates and where to report a problem."])
 	rail.github:SetScript("OnClick", function() UI.ShowLink() end)
-	-- the version, small, in the corner under the three buttons
+	-- bottom corner: sync, options and GitHub in a row, the version small under them
+	for i, b in ipairs({ rail.sync, rail.options, rail.github }) do
+		b:SetPoint("BOTTOMLEFT", rail, "BOTTOMLEFT", 10 + (i - 1) * 30, 22)
+	end
 	rail.version = W.Text(rail, "GameFontDisableSmall")
+	rail.version:SetPoint("BOTTOMLEFT", rail, "BOTTOMLEFT", 15, 8)
 	rail.version:SetText("v" .. G.VERSION)
 	rail.version:SetAlpha(0.8)
-	panel.big = W.IconButton(rail, ICONS.large, 24,
-		function() return docked and L["Large window"] or L["Dock in the guild window"] end,
-		function() return docked and L["Opens Guild Economy in its own large, resizable window."] or L["Shows Guild Economy as a tab of the guild window again."] end)
-	panel.big:SetScript("OnClick", function()
-		if docked then
-			Undock()
-		else
-			Dock(true)
-		end
-	end)
 end
 
 local function BuildPanel()
@@ -1646,19 +1588,11 @@ local function BuildPanel()
 		end)
 	end
 
-	SetRailNarrow(false)
-	UpdateLargeButton()
-	panel.big:SetShown(DOCKING)
 	-- the emblem may not be known yet when the panel is built, or the guild may change it
 	G.On("PLAYER_GUILD_UPDATE", function()
 		if panel:IsShown() then
 			PaintCrest(rail.crest)
 			UpdateRailStatus()
-		end
-	end)
-	panel:SetScript("OnSizeChanged", function(_, w)
-		if w and w > 0 then
-			SetRailNarrow(w < NARROW_BELOW)
 		end
 	end)
 	panel:SetScript("OnShow", function()
@@ -1670,12 +1604,13 @@ local function BuildPanel()
 end
 
 function UI.UpdateBadge()
-	if not panel then
-		return
-	end
 	local forMe = P.OrdersForMeCount and P.OrdersForMeCount() or 0
+	-- the coin on the guild window shows it even when our window was never opened
 	if guildTab and guildTab.badge then
 		guildTab.badge:SetText(forMe > 0 and (G.RED .. forMe .. "|r") or "")
+	end
+	if not panel then
+		return
 	end
 	-- the menu counters are only seen with the window open: counted again every time it opens
 	if not panel.geBadgeHook then
@@ -1700,7 +1635,7 @@ function UI.UpdateBadge()
 end
 
 ----------------------------------------------------------------------------------------------------
--- Large window
+-- The window (built the first time it is opened)
 ----------------------------------------------------------------------------------------------------
 
 local function BuildWindow()
@@ -1719,88 +1654,72 @@ local function BuildWindow()
 
 	W.ResizeGrip(window)
 
+	if not panel then
+		BuildPanel()
+	end
+	panel:SetParent(window)
+	panel:ClearAllPoints()
+	panel:SetPoint("TOPLEFT", window, "TOPLEFT", 1, -27)
+	panel:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -1, 1)
+	panel:SetFrameStrata(window:GetFrameStrata())
+	panel:SetFrameLevel(window:GetFrameLevel() + 5)
+
 	window:SetScript("OnShow", function()
 		W.SetWindowTitle(window, G.GuildName())
+		panel:Show()
 	end)
 	window:SetScript("OnHide", function()
-		if not docked then
-			panel:Hide()
-		end
+		panel:Hide()
 	end)
 end
 
+function UI.OpenLarge(page)
+	if not IsInGuild() then
+		return G.Print(L["You are not in a guild."])
+	end
+	if page then
+		current = page
+	end
+	if not window then
+		BuildWindow()
+	end
+	-- opening it paints the page; already open, only the page changes
+	if window:IsShown() then
+		ShowPage(current)
+	else
+		window:Show()
+	end
+end
+
+function UI.Toggle(page)
+	if window and window:IsShown() and (not page or page == current) then
+		window:Hide()
+		return
+	end
+	UI.OpenLarge(page)
+end
+
 ----------------------------------------------------------------------------------------------------
--- Side tab in the Guild & Communities window
+-- Coin on the side of the Guild & Communities window: opens or closes the window
 ----------------------------------------------------------------------------------------------------
 
 local CF
-local sideTabs, savedChecks = {}, {}
-local hiddenByUs = {} -- guild window frames hidden while our panel covers them
 
--- Side tabs of the window (Blizzard's and any the server adds)
-local function FindSideTabs()
-	local list, right = {}, CF:GetRight()
-	if not right then
-		return list
-	end
-	for _, child in ipairs({ CF:GetChildren() }) do
-		if child ~= guildTab and child ~= panel and child:GetObjectType() == "CheckButton" and child:IsShown() then
-			local left = child:GetLeft()
-			local w = child:GetWidth() or 0
-			if left and left >= right - 10 and w >= 24 and w <= 48 then
-				list[#list + 1] = child
-			end
-		end
-	end
-	table.sort(list, function(a, b) return (a:GetTop() or 0) > (b:GetTop() or 0) end)
-	return list
-end
-
--- The guild window's own content (chat, roster, edit box...) under our panel is made invisible
--- (alpha 0) and restored when the panel closes; otherwise parts of it show through or on top.
--- Only the alpha is touched: showing and hiding stays with the guild window, so changing its
--- mode while our panel is open never leaves anything in the wrong state.
-local function KeepVisible(child)
-	return child == panel or child == guildTab or sideTabs[child]
-		or child == CF.CommunitiesList or child == CF.CloseButton or child == CF.MaximizeMinimizeFrame
-		or child == CF.PortraitContainer or child == CF.TitleContainer or child == CF.NineSlice
-end
-
-local function CoverGuildContent()
-	local pl, pr, pt, pb = panel:GetLeft(), panel:GetRight(), panel:GetTop(), panel:GetBottom()
-	if not (pl and pr and pt and pb) then
-		return
-	end
-	for _, child in ipairs({ CF:GetChildren() }) do
-		if child:IsShown() and not KeepVisible(child) and not hiddenByUs[child] then
-			local cx, cy = child:GetCenter()
-			if cx and cy and cx > pl and cx < pr and cy > pb and cy < pt then
-				hiddenByUs[child] = child:GetAlpha()
-				child:SetAlpha(0)
-			end
-		end
-	end
-end
-
-local function UncoverGuildContent()
-	for child, alpha in pairs(hiddenByUs) do
-		child:SetAlpha(alpha > 0 and alpha or 1)
-	end
-	hiddenByUs = {}
-end
-
-local function HideDocked()
-	if docked and panel and panel:IsShown() then
-		panel:Hide()
-	end
-end
-
+-- Under the last side tab of the guild window (Blizzard's and any the server adds)
 local function PlaceGuildTab()
-	if not guildTab then
-		return
+	local right = CF:GetRight()
+	local last
+	if right then
+		for _, child in ipairs({ CF:GetChildren() }) do
+			if child ~= guildTab and child:GetObjectType() == "CheckButton" and child:IsShown() then
+				local left, w = child:GetLeft(), child:GetWidth() or 0
+				if left and left >= right - 10 and w >= 24 and w <= 48
+					and (not last or (child:GetTop() or 0) < (last:GetTop() or 0)) then
+					last = child
+				end
+			end
+		end
 	end
-	local tabs = FindSideTabs()
-	local last = tabs[#tabs]
 	if last then
 		local size = last:GetWidth()
 		guildTab:SetSize(size, size)
@@ -1811,86 +1730,6 @@ local function PlaceGuildTab()
 	guildTab:SetShown(guildTab.placed == true)
 	guildTab:SetFrameStrata(CF:GetFrameStrata())
 	guildTab:SetFrameLevel(CF:GetFrameLevel() + 400)
-	-- clicking another side tab closes our panel
-	for _, t in ipairs(tabs) do
-		if not sideTabs[t] then
-			sideTabs[t] = true
-			t:HookScript("OnClick", HideDocked)
-		end
-	end
-end
-
-local function PlacePanelInGuildFrame()
-	panel:SetParent(CF)
-	panel:ClearAllPoints()
-	local left = 4
-	local list = CF.CommunitiesList
-	if list and list:IsVisible() and list:GetRight() and CF:GetLeft() then
-		left = list:GetRight() - CF:GetLeft() + 2
-	end
-	panel:SetPoint("TOPLEFT", CF, "TOPLEFT", left, -22)
-	panel:SetPoint("BOTTOMRIGHT", CF, "BOTTOMRIGHT", -4, 4)
-	panel:SetFrameStrata(CF:GetFrameStrata())
-	panel:SetFrameLevel(CF:GetFrameLevel() + 300)
-end
-
-local function ShowDocked()
-	if not (CF and CF:IsShown()) then
-		return
-	end
-	docked = true
-	G.opts.window = false
-	if window then
-		window:Hide()
-	end
-	PlacePanelInGuildFrame()
-	UpdateLargeButton()
-	for t in pairs(sideTabs) do
-		savedChecks[t] = t:GetChecked()
-		t:SetChecked(false)
-	end
-	PlaceGuildTab()
-	guildTab:SetChecked(true)
-	panel:Show()
-	-- after the layout pass, so the panel has its final size
-	C_Timer.After(0, function()
-		if docked and panel:IsShown() then
-			CoverGuildContent()
-		end
-	end)
-end
-
-function Dock(reopen)
-	docked = true
-	if window then
-		window:Hide()
-	end
-	panel:Hide()
-	UpdateLargeButton()
-	if reopen then
-		UI.OpenGuildTab()
-	end
-end
-
-function Undock()
-	if not window then
-		BuildWindow()
-	end
-	docked = false
-	G.opts.window = true
-	UncoverGuildContent()
-	if DOCKING and CF and CF:IsShown() then
-		HideUIPanel(CF)
-	end
-	panel:SetParent(window)
-	panel:ClearAllPoints()
-	panel:SetPoint("TOPLEFT", window, "TOPLEFT", 1, -27)
-	panel:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -1, 1)
-	panel:SetFrameStrata(window:GetFrameStrata())
-	panel:SetFrameLevel(window:GetFrameLevel() + 5)
-	UpdateLargeButton()
-	window:Show()
-	panel:Show()
 end
 
 local function SetupGuildFrame()
@@ -1898,10 +1737,7 @@ local function SetupGuildFrame()
 	if not CF or guildTab then
 		return
 	end
-	if not panel then
-		BuildPanel()
-	end
-	guildTab = CreateFrame("CheckButton", "GuildEconomyGuildTab", CF)
+	guildTab = CreateFrame("Button", "GuildEconomyGuildTab", CF)
 	guildTab:SetSize(32, 32)
 	local tabBg = guildTab:CreateTexture(nil, "BACKGROUND")
 	tabBg:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
@@ -1914,35 +1750,10 @@ local function SetupGuildFrame()
 	hl:SetAllPoints()
 	hl:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
 	hl:SetBlendMode("ADD")
-	-- selected: a soft glow over the coin, never a texture that covers it
-	local checked = guildTab:CreateTexture(nil, "OVERLAY")
-	checked:SetAllPoints()
-	checked:SetTexture("Interface\\Buttons\\CheckButtonHilight")
-	checked:SetBlendMode("ADD")
-	guildTab:SetCheckedTexture(checked)
 	guildTab.badge = W.Text(guildTab, "GameFontNormal")
 	guildTab.badge:SetPoint("TOPRIGHT", 4, 4)
 	guildTab:Hide()
-	guildTab:SetScript("OnClick", function(self)
-		if not DOCKING then
-			-- the coin only opens (or closes) the separate window
-			self:SetChecked(false)
-			if window and window:IsShown() then
-				window:Hide()
-			else
-				UI.OpenLarge()
-			end
-			return
-		end
-		if docked and panel:IsShown() then
-			panel:Hide()
-		elseif CF:GetWidth() < 600 then
-			-- minimized guild window: too small for the panel
-			UI.OpenLarge()
-		else
-			ShowDocked()
-		end
-	end)
+	guildTab:SetScript("OnClick", function() UI.Toggle() end)
 	guildTab:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(G.ACCENT .. "Guild Economy|r")
@@ -1951,37 +1762,18 @@ local function SetupGuildFrame()
 	end)
 	guildTab:SetScript("OnLeave", GameTooltip_Hide)
 
-	panel:HookScript("OnHide", function()
-		if not docked then
-			return
-		end
-		UncoverGuildContent()
-		guildTab:SetChecked(false)
-		for t, v in pairs(savedChecks) do
-			t:SetChecked(v)
-		end
-		savedChecks = {}
-	end)
-
+	-- the side tabs move when the window changes size or mode: the coin follows them
 	local function Relayout()
 		C_Timer.After(0, function()
 			if CF:IsShown() then
 				PlaceGuildTab()
-				if docked and panel:IsShown() then
-					PlacePanelInGuildFrame()
-					CoverGuildContent()
-				end
 			end
 		end)
 	end
 	CF:HookScript("OnShow", Relayout)
-	CF:HookScript("OnHide", HideDocked)
 	CF:HookScript("OnSizeChanged", Relayout)
 	if CF.SetDisplayMode then
-		hooksecurefunc(CF, "SetDisplayMode", function()
-			HideDocked()
-			Relayout()
-		end)
+		hooksecurefunc(CF, "SetDisplayMode", Relayout)
 	end
 	if CF.CommunitiesList then
 		CF.CommunitiesList:HookScript("OnShow", Relayout)
@@ -1989,72 +1781,6 @@ local function SetupGuildFrame()
 	end
 	Relayout()
 	UI.UpdateBadge()
-end
-
-function UI.OpenGuildTab(page)
-	if not DOCKING then
-		return UI.OpenLarge(page)
-	end
-	if not IsInGuild() then
-		return G.Print(L["You are not in a guild."])
-	end
-	if page then
-		current = page
-	end
-	if not docked and window then
-		window:Show()
-		panel:Show()
-		ShowPage(current)
-		return
-	end
-	if InCombatLockdown() then
-		return G.Print(L["Available out of combat."])
-	end
-	if not (CommunitiesFrame and CommunitiesFrame:IsShown()) then
-		ToggleGuildFrame()
-	end
-	C_Timer.After(0.05, function()
-		if not guildTab then
-			SetupGuildFrame()
-		end
-		PlaceGuildTab()
-		if guildTab and guildTab:IsShown() and CF:GetWidth() >= 600 then
-			ShowDocked()
-			ShowPage(current)
-		else
-			-- the guild window shows no side tabs here (or is minimized): open the large window
-			UI.OpenLarge(page)
-		end
-	end)
-end
-
-function UI.OpenLarge(page)
-	if not IsInGuild() then
-		return G.Print(L["You are not in a guild."])
-	end
-	if page then
-		current = page
-	end
-	if not panel then
-		BuildPanel()
-	end
-	Undock()
-	ShowPage(current)
-end
-
-function UI.Toggle(page)
-	if panel and panel:IsShown() and (not page or page == current) then
-		panel:Hide()
-		if window then
-			window:Hide()
-		end
-		return
-	end
-	if G.opts.window or not DOCKING then
-		UI.OpenLarge(page)
-	else
-		UI.OpenGuildTab(page)
-	end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -2103,6 +1829,7 @@ G.On("GET_ITEM_INFO_RECEIVED", function()
 end)
 
 G.Listen("Loaded", function()
+	G.opts.window = nil -- left over from the old docked mode
 	if C_AddOns.IsAddOnLoaded("Blizzard_Communities") then
 		SetupGuildFrame()
 	elseif EventUtil and EventUtil.ContinueOnAddOnLoaded then

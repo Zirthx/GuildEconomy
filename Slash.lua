@@ -13,7 +13,9 @@ local COMMANDS -- se rellena abajo
 local function Help()
 	G.Print("v" .. G.VERSION .. L[" · commands:"])
 	for _, c in ipairs(COMMANDS) do
-		print(format("%s/ge%s|r  -  %s", G.ACCENT, c.name, c.help))
+		if not c.hidden then
+			print(format("%s/ge%s|r  -  %s", G.ACCENT, c.name, c.help))
+		end
 	end
 end
 
@@ -49,7 +51,7 @@ end
 
 COMMANDS = {
 	{ name = "", help = L["opens or closes Guild Economy"], run = function() P.UI.Toggle() end },
-	{ name = "large", help = L["opens Guild Economy in a large window"], run = function() P.UI.OpenLarge() end },
+	{ name = "large", hidden = true, run = function() P.UI.OpenLarge() end }, -- old command, same as /ge
 	{ name = "profs", help = L["Professions page"], run = function() P.UI.Toggle("profs") end },
 	{ name = "orders", help = L["Orders page"], run = function() P.UI.Toggle("orders") end },
 	{ name = "cd", help = L["Cooldowns page"], run = function() P.UI.Toggle("cds") end },

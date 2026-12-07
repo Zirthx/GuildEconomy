@@ -1,6 +1,6 @@
 # Guild Economy
 
-Guild addon for **WoW Forever**: professions, crafting orders, cooldowns and guild bank statistics, all in a tab of the Guild window.
+Guild addon for **WoW Forever**: professions, crafting orders, cooldowns and guild bank statistics, all in a window of its own.
 
 Available in **English** and **Spanish**: it follows the language of your game.
 
@@ -9,13 +9,13 @@ Available in **English** and **Spanish**: it follows the language of your game.
 1. Close the game.
 2. Unzip `GuildEconomy-vX.Y.Z-forever.zip` (or install it with WowUp, CurseForge or Wago) into `World of Warcraft\_forever_\Interface\AddOns\`, so you get `AddOns\GuildEconomy\GuildEconomy.toc`.
 3. Start the game and make sure **Guild Economy** is enabled in the AddOns list on the character screen.
-4. Open the Guild window (J) and click the gold coin tab on the right, or type `/ge`.
+4. Type `/ge`, click the minimap button, or open the Guild window (J) and click the gold coin on its right side.
 
 Every guild member who wants to share data needs the addon. Each member should open their profession windows once so their recipes are recorded.
 
 ## Features
 
-**Professions** (side tab in the Guild window, or a large window with `/gelarge`)
+**Professions**
 - Professions, crafters and recipes of the whole guild, with search, online filter and categories.
 - Camp workshops of each crafter, and who has each one in the guild.
 - Recipe details: reagents (what you have and where they are sold) and who can craft it.
@@ -43,7 +43,6 @@ Every guild member who wants to share data needs the addon. Each member should o
 | Command | What it does |
 |---|---|
 | `/ge` | Opens or closes Guild Economy |
-| `/gelarge` | Opens the large window |
 | `/geprofs` · `/georders` · `/gecd` · `/gebank` | Opens that page |
 | `/gebankread` | Reads the bank logs (with the bank open) |
 | `/gebanksync` | Compares the bank history with the guild |
@@ -62,6 +61,9 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.5.1**
+- The window is now the only way the addon is shown: the old mode inside the Guild window is gone, which saves memory. The gold coin on the Guild window still opens it.
 
 **0.5.0**
 - New Home page: orders waiting for you, ready cooldowns, the guild's professions with who is online, recent activity and your net contribution to the guild bank.

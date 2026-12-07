@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: |cff4ddbd1Guild Economy|r
-## Notes: Guild professions, crafting orders, cooldowns and guild bank statistics, in its own window or docked in the Guild window.
-## Notes-esES: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en su propia ventana o acoplado a la ventana de hermandad.
-## Notes-esMX: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en su propia ventana o acoplado a la ventana de hermandad.
+## Notes: Guild professions, crafting orders, cooldowns and guild bank statistics, in a window of its own.
+## Notes-esES: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en su propia ventana.
+## Notes-esMX: Profesiones, pedidos de fabricación, reutilizaciones y estadísticas del banco de la hermandad, en su propia ventana.
 ## Author: Zirthx
-## Version: 0.5.0
+## Version: 0.5.1
 ## X-License: MIT
 ## X-Curse-Project-ID: 1854916
 ## X-Wago-ID: b6XyWbKp

@@ -812,15 +812,7 @@ function W.NavButton(parent, text, icon)
 		self.badge:SetWidth(math.max(15, math.ceil(self.badge.text:GetStringWidth()) + 7))
 		self.badge:Show()
 	end
-	function b:SetCompact(on)
-		self.label:SetShown(not on)
-		self.badge:ClearAllPoints()
-		if on then
-			self.badge:SetPoint("CENTER", self.icon, "TOPRIGHT", 0, 0)
-		else
-			self.badge:SetPoint("RIGHT", -10, 0)
-		end
-	end
+	b.badge:SetPoint("RIGHT", -10, 0)
 	local function Tint(self, hover)
 		local D = W.COLORS.dim
 		if self.selected then
@@ -851,7 +843,6 @@ function W.NavButton(parent, text, icon)
 		Tint(self, false)
 		GameTooltip:Hide()
 	end)
-	b:SetCompact(false)
 	b:SetSelected(false)
 	return b
 end
