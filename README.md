@@ -32,7 +32,7 @@ Every guild member who wants to share data needs the addon. Each member should o
 **Cooldowns**
 - Transmutes, mooncloth, cured hide, salt shaker… for the whole guild, with an alert when yours are ready.
 
-**Guild bank** ("Guild Economy" tab in the guild bank)
+**Guild bank** ("Bank" page of the window)
 - Gold per member (deposits, withdrawals, repairs, net) with a bar showing each member's contribution, items per member, items and activity.
 - 7, 30 or 90 days or all history; link alts to their main character.
 - The history is saved and completed with the history of other members who use Guild Economy.
@@ -60,6 +60,11 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.5.5**
+- Guild bank: buying a bank tab is counted once. The game writes two lines for it (the gold taken out to buy the tab, and the purchase), and both were subtracted, so a 100 gold tab showed as 200 gold gone.
+- The button next to the guild bank window is gone: the bank page is opened from the window, `/gebank` or the gold coin on the Guild window.
+- The gold coin on the Guild window only shows the addon's name when you point at it.
 
 **0.5.4**
 - Uses much less memory: only the few details the addon needs of each recipe are kept, instead of the game's whole description of every recipe in the guild.

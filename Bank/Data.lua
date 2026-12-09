@@ -281,7 +281,6 @@ local function Opened()
 	if G.opts.bankAutoRead then
 		C_Timer.After(0.5, B.QueryLogs)
 	end
-	G.Notify("BankOpened")
 end
 
 local function Closed()
@@ -406,8 +405,11 @@ function Compute(g, days)
 		if r.t >= since then
 			if r.k == "depositSummary" then
 				A.income = A.income + r.a
-			elseif r.k == "buyTab" or r.k == "withdrawForTab" then
+			elseif r.k == "withdrawForTab" then
 				A.costs = A.costs + r.a
+			elseif r.k == "buyTab" then
+				-- the purchase itself: the gold left the bank in its "withdrew … to purchase a tab"
+				-- line (or came from the buyer's own pocket), so counting it again would double it
 			else
 				local p = Person(r.w)
 				if r.k == "deposit" then
@@ -484,7 +486,8 @@ end
 -- Gold that came in and went out on each of the last `days` days, oldest first:
 --   { { day = start of the day, gain, loss, n } }
 local GAIN = { deposit = true, depositSummary = true }
-local LOSS = { withdraw = true, repair = true, buyTab = true, withdrawForTab = true }
+-- buyTab is left out: the gold of a tab already went out in its withdrawForTab line
+local LOSS = { withdraw = true, repair = true, withdrawForTab = true }
 
 -- who (optional): only that member (and their alts when alts are grouped)
 function B.DailyFlow(g, days, who)

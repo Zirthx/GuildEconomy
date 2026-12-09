@@ -236,35 +236,6 @@ function W.GlyphButton(parent, texture, size, title, body)
 	return b
 end
 
--- Square button with an icon. textures: one path or a list of paths (first that loads)
-function W.IconButton(parent, textures, size, title, body)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(size or 24, size or 24)
-	W.Skin(b, W.COLORS.button)
-	b.icon = b:CreateTexture(nil, "ARTWORK")
-	b.icon:SetPoint("TOPLEFT", 3, -3)
-	b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
-	function b:SetIcon(list)
-		if type(list) ~= "table" then
-			list = { list }
-		end
-		for _, path in ipairs(list) do
-			if self.icon:SetTexture(path) ~= false then
-				break
-			end
-		end
-	end
-	b:SetIcon(textures)
-	local hover = Solid(b, "HIGHLIGHT", { 1, 1, 1, 0.12 })
-	hover:SetAllPoints()
-	b:SetScript("OnMouseDown", function(self) self.icon:SetPoint("TOPLEFT", 4, -4) end)
-	b:SetScript("OnMouseUp", function(self) self.icon:SetPoint("TOPLEFT", 3, -3) end)
-	if title then
-		W.Tooltip(b, title, body)
-	end
-	return b
-end
-
 -- Flat checkbox: a dark square with a thin border, filled with the accent colour when ticked
 function W.Check(parent, label, tooltip)
 	local c = CreateFrame("CheckButton", nil, parent)
