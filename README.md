@@ -20,6 +20,7 @@ Every guild member who wants to share data needs the addon. Each member should o
 - Camp workshops of each crafter.
 - Recipe details: reagents (what you have and where they are sold) and who can craft it.
 - "Missing": recipes nobody in the guild has learned yet.
+- Favorite recipes: mark them with the star and show only them with the "Favorites" filter.
 - Shift-click a crafter to link their profession.
 
 **Orders**
@@ -60,6 +61,9 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.5.6**
+- Favorite recipes: a star on each recipe of the Crafting page (or right-click > "Add to favorites"), and a "Favorites" filter that shows only them, still grouped by category. They are kept for your whole account and are not sent to anyone.
 
 **0.5.5**
 - Guild bank: buying a bank tab is counted once. The game writes two lines for it (the gold taken out to buy the tab, and the purchase), and both were subtracted, so a 100 gold tab showed as 200 gold gone.

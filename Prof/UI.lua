@@ -22,13 +22,26 @@ local current = "home"
 -- Crafting page: data
 ----------------------------------------------------------------------------------------------------
 
-local craftPage, catalog, detail, caption, searchBox, modeSeg, catDrop, missingChip, onlineChip, memberChip
+local craftPage, catalog, detail, caption, searchBox, modeSeg, catDrop, missingChip, onlineChip, memberChip, favChip
 local chipBar, profChips = nil, {}
 local state = {
 	skill = nil, member = nil, search = "", onlyOnline = false, cat = nil, missing = false, recipe = nil,
-	collapsed = {}, view = "recipes",
+	favs = false, collapsed = {}, view = "recipes",
 }
 local Refresh
+
+-- Favorite recipes: marked with the star, kept for the whole account and never sent to anyone
+local STAR, STAR_ON = "Interface\\AddOns\\GuildEconomy\\Media\\Nav\\star", "Interface\\AddOns\\GuildEconomy\\Media\\Nav\\starfill"
+local FAV_RGB = { 1, 0.82, 0.25 }
+
+local function IsFav(rid)
+	return G.db.favs[rid] == true
+end
+
+local function ToggleFav(rid)
+	G.db.favs[rid] = not IsFav(rid) or nil
+	Refresh()
+end
 
 -- "Mira Ashvale" -> "Mira"
 local function ShortName(key)
@@ -169,7 +182,7 @@ local function Recipes()
 	local all = {}
 	for rid, n in pairs(counts) do
 		local name = P.RecipeName(rid)
-		if not search or name:lower():find(search, 1, true) then
+		if (not search or name:lower():find(search, 1, true)) and (not state.favs or IsFav(rid)) then
 			local path = P.CategoryPath(rid)
 			if #path == 0 then
 				path = { OTHER }
@@ -490,6 +503,7 @@ local function RecipeMenu(owner, rid)
 		root:CreateTitle(P.RecipeName(rid))
 		root:CreateButton(L["Place an order..."], function() P.OpenOrderDialog(rid) end)
 		root:CreateButton(L["Link in chat"], function() W.InsertLink(P.RecipeLink(rid)) end)
+		root:CreateButton(IsFav(rid) and L["Remove from favorites"] or L["Add to favorites"], function() ToggleFav(rid) end)
 		local any = false
 		for _, k in ipairs(P.CraftersOfRecipe(rid)) do
 			local online = P.OnlineChar(k)
@@ -787,10 +801,41 @@ local function SetupCatalogRow(b)
 	b.bar = W.Solid(b, "OVERLAY", { ACC[1], ACC[2], ACC[3], 0.9 })
 	b.bar:SetPoint("TOPLEFT", b.barBg, "TOPLEFT")
 	b.bar:SetHeight(4)
+	-- favorite star of a recipe card: its own button, so clicking it doesn't pick the recipe
+	local star = CreateFrame("Button", nil, b)
+	star:SetSize(18, 18)
+	star.icon = star:CreateTexture(nil, "ARTWORK")
+	star.icon:SetSize(14, 14)
+	star.icon:SetPoint("CENTER")
+	function star:Paint(hover)
+		local on = IsFav(self.rid)
+		self.icon:SetTexture(on and STAR_ON or STAR)
+		if on then
+			self.icon:SetVertexColor(FAV_RGB[1], FAV_RGB[2], FAV_RGB[3], 1)
+		elseif hover then
+			self.icon:SetVertexColor(FAV_RGB[1], FAV_RGB[2], FAV_RGB[3], 0.9)
+		else
+			self.icon:SetVertexColor(0.62, 0.64, 0.68, 0.45)
+		end
+	end
+	star:SetScript("OnClick", function(self)
+		ToggleFav(self.rid)
+	end)
+	star:SetScript("OnEnter", function(self)
+		self:Paint(true)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(IsFav(self.rid) and L["Remove from favorites"] or L["Add to favorites"])
+		GameTooltip:Show()
+	end)
+	star:SetScript("OnLeave", function(self)
+		self:Paint(false)
+		GameTooltip:Hide()
+	end)
+	b.star = star
 end
 
 local function ResetCatalogRow(b)
-	for _, part in ipairs({ b.card, b.sel, b.mark, b.slot, b.face, b.fold, b.info, b.more, b.rank, b.barBg, b.bar }) do
+	for _, part in ipairs({ b.card, b.sel, b.mark, b.slot, b.face, b.fold, b.info, b.more, b.rank, b.barBg, b.bar, b.star }) do
 		part:Hide()
 	end
 	for _, face in ipairs(b.faces) do
@@ -916,6 +961,13 @@ local function InitRecipeCard(b, e)
 	if not state.member then
 		used = ShowFaces(b, keys) + 8
 	end
+	-- the star goes just left of the crafters' faces, and the texts end before it
+	b.star.rid = rid
+	b.star:ClearAllPoints()
+	b.star:SetPoint("RIGHT", b, "RIGHT", -used, 0)
+	b.star:Paint(b.star:IsMouseOver())
+	b.star:Show()
+	used = used + 20
 	b.name:SetFontObject("GameFontHighlight")
 	b.name:SetPoint("TOPLEFT", b.slot, "TOPRIGHT", 10, -2)
 	b.name:SetPoint("RIGHT", b, "RIGHT", -used, 0)
@@ -1140,7 +1192,9 @@ local function ShowChips(profs)
 end
 
 local function EmptyText(searching)
-	if searching then
+	if state.favs then
+		return L["No favorite recipes here yet. Click the star of a recipe to add it."]
+	elseif searching then
 		return L["Nobody knows a recipe with that name."]
 	elseif state.missing then
 		return P.DB().all[state.skill] and L["Someone in the guild already has every recipe on record for this profession."]
@@ -1168,6 +1222,7 @@ function Refresh()
 	end
 	ShowChips(profs)
 	onlineChip:SetSelected(state.onlyOnline)
+	favChip:SetSelected(state.favs)
 	local searching = state.search ~= ""
 	if searching then
 		state.view = "recipes"
@@ -1186,6 +1241,7 @@ function Refresh()
 		missingChip:Hide()
 		catDrop:Hide()
 		memberChip:Hide()
+		favChip:Hide()
 		local members = state.skill and Members(state.skill) or {}
 		for _, e in ipairs(members) do
 			e.kind = "member"
@@ -1197,6 +1253,7 @@ function Refresh()
 	end
 
 	catDrop:SetShown(not searching and not state.missing)
+	favChip:Show()
 	missingChip:SetShown(not searching and not state.member and state.skill ~= nil)
 	missingChip:SetSelected(state.missing)
 	if state.member and not searching then
@@ -1215,6 +1272,8 @@ function Refresh()
 	elseif state.missing then
 		local _, unknown = P.MissingRecipes(state.skill)
 		caption:Set(format(L["Missing in the guild (%d)"], n) .. ((unknown or 0) > 0 and (G.GREY .. " *|r") or ""))
+	elseif state.favs then
+		caption:Set(format(L["Favorites (%d)"], n))
 	else
 		caption:Set(format(L["Recipes (%d)"], n))
 	end
@@ -1290,6 +1349,15 @@ local function BuildCraftPage(page)
 	onlineChip:SetPoint("RIGHT", missingChip, "LEFT", -6, 0)
 	onlineChip:SetScript("OnClick", function()
 		state.onlyOnline = not state.onlyOnline
+		Refresh()
+	end)
+
+	favChip = W.Chip(page, L["Favorites"])
+	favChip:SetPoint("RIGHT", onlineChip, "LEFT", -6, 0)
+	favChip.hint = L["Shows only the recipes you marked with the star."]
+	favChip:SetScript("OnClick", function()
+		state.favs = not state.favs
+		state.cat, state.recipe = nil, nil
 		Refresh()
 	end)
 

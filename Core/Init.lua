@@ -259,6 +259,7 @@ end
 --   opts  opciones
 --   prof  profesiones, recetas, pedidos, vendedores (ver Prof\Data.lua)
 --   bank  historial del banco por hermandad (ver Bank\Data.lua)
+--   favs  recetas favoritas: [recipe id] = true (para toda la cuenta, no se envian a nadie)
 ----------------------------------------------------------------------------------------------------
 
 G.DEFAULTS = {
@@ -293,7 +294,7 @@ local function InitDB()
 	elseif db.v ~= 2 then
 		db = { v = 2 }
 	end
-	for _, part in ipairs({ "opts", "prof", "bank" }) do
+	for _, part in ipairs({ "opts", "prof", "bank", "favs" }) do
 		if type(db[part]) ~= "table" then
 			db[part] = {}
 		end
