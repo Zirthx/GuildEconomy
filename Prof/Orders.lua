@@ -5,7 +5,9 @@
 --
 --   pedido = { id, rid, skill, qty, mats, customer, crafter, status, t, u, note, ignored }
 --     crafter = "" -> cualquier artesano que sepa la receta
---     status: o = esperando, a = aceptado, x = rechazado, d = hecho, c = cancelado
+--     status: o = esperando, a = aceptado, x = rechazado, d = hecho, c = cancelado,
+--             k = recibido (the customer confirms it: +1 rep for the crafter, see Rep.lua). After
+--             "d" the customer can confirm (k) or say they didn't get it (back to a). k is final.
 --     t = creado, u = ultima modificacion (hora del servidor)
 --
 --   O~id~receta~skill~cantidad~mats~cliente~artesano~estado~t~u~nota
@@ -24,6 +26,7 @@ P.STATUS = {
 	x = { L["Declined"], "|cffff6060" },
 	d = { L["Done"], "|cff40ff40" },
 	c = { L["Cancelled"], "|cff9d9d9d" },
+	k = { L["Received"], "|cff40ff40" },
 }
 
 local function Active(o)
@@ -118,12 +121,18 @@ local function NotifyChange(o, old)
 		if o.status == "a" then
 			Alert(format(L["%s accepted your order: %s"], by, P.OrderLabel(o)))
 		elseif o.status == "d" then
-			Alert(format(L["%s finished your order: %s"], by, P.OrderLabel(o)))
+			Alert(format(L["%s finished your order: %s. Confirm it when you receive it."], by, P.OrderLabel(o)))
 		elseif o.status == "x" then
 			Alert(format(L["%s declined your order: %s"], by, P.OrderLabel(o)))
 		end
-	elseif P.IsCrafter(o) and o.status == "c" and old.status ~= "c" then
-		Alert(format(L["%s cancelled their order: %s"], who(o.customer), P.OrderLabel(o)))
+	elseif P.IsCrafter(o) then
+		if o.status == "c" then
+			Alert(format(L["%s cancelled their order: %s"], who(o.customer), P.OrderLabel(o)))
+		elseif o.status == "k" then
+			Alert(format(L["%s confirmed they received %s: +1 rep."], who(o.customer), P.OrderLabel(o)))
+		elseif o.status == "a" and old.status == "d" then
+			Alert(format(L["%s says they haven't received %s."], who(o.customer), P.OrderLabel(o)))
+		end
 	end
 end
 
@@ -165,10 +174,26 @@ H.O = function(sender, id, rid, skill, qty, mats, customer, crafter, status, t, 
 	local isCustomer = P.SamePlayer(sender, customer)
 	local isCrafter = crafter ~= "" and P.SamePlayer(sender, crafter)
 
+	-- a received order is final: nobody changes it any more
+	if cur and cur.status == "k" and status ~= "k" then
+		return
+	end
 	-- quien puede decir que
 	if isCustomer then
-		if cur and not CUSTOMER_STATUS[status] and cur.status ~= status then
-			return
+		if cur and cur.status ~= status then
+			if status == "k" then
+				-- received: after the crafter accepted it (I may have missed their "done")
+				if cur.status ~= "d" and cur.status ~= "a" then
+					return
+				end
+			elseif status == "a" then
+				-- not received: only once the crafter has marked it done
+				if cur.status ~= "d" then
+					return
+				end
+			elseif not CUSTOMER_STATUS[status] then
+				return
+			end
 		end
 	elseif isCrafter then
 		if cur and not (CRAFTER_STATUS[status] or cur.status == status) then
@@ -278,6 +303,26 @@ function P.SetOrderStatus(o, status)
 	o.u = math.max(G.Now(), (o.u or 0) + 1)
 	Broadcast(o)
 	G.Notify("OrdersChanged")
+end
+
+-- The customer, once the crafter has marked the order done: received (+1 rep for the crafter, once)
+-- or not received (back to in progress)
+function P.ConfirmOrder(o, received)
+	if o.status ~= "d" or not P.IsCustomer(o) then
+		return
+	end
+	o.status = received and "k" or "a"
+	o.u = math.max(G.Now(), (o.u or 0) + 1)
+	Broadcast(o)
+	if received then
+		P.GiveRep(o.crafter)
+	end
+	G.Notify("OrdersChanged")
+end
+
+-- A customer's order the crafter has marked done, still to be confirmed
+local function ToConfirm(o)
+	return o.status == "d" and P.IsCustomer(o)
 end
 
 function P.DeleteOrder(o)
@@ -530,6 +575,10 @@ function P.OpenOrderDialog(rid, crafter)
 		for _, key in ipairs(P.CraftersOfRecipe(rid)) do
 			if not P.IsMine(key) then
 				local label = P.Colored(key)
+				local rep = P.Rep(key)
+				if rep > 0 then
+					label = label .. G.GREY .. "  ·  |r|cffffd100" .. format(L["%d rep"], rep) .. "|r"
+				end
 				if P.OnlineChar(key) then
 					label = label .. G.GREEN .. L[" (online)|r"]
 				end
@@ -548,6 +597,27 @@ end
 ----------------------------------------------------------------------------------------------------
 
 local board = { columns = {}, scope = "mine" }
+
+-- "Clear" on the Finished column: the finished orders shown there are marked o.cleared and no
+-- longer listed. They are marked instead of deleted so that a member sending them again doesn't
+-- bring them back; the usual cleanup (Prune) removes them after 14 days.
+StaticPopupDialogs["GUILDECONOMY_CLEAR_FINISHED"] = {
+	text = L["Clear the %d finished orders from your list?"],
+	button1 = ACCEPT or L["Accept"],
+	button2 = CANCEL or L["Cancel"],
+	OnAccept = function()
+		for _, o in ipairs(board.finished or {}) do
+			if not Active(o) then
+				o.cleared = true
+			end
+		end
+		G.Notify("OrdersChanged")
+	end,
+	timeout = 0,
+	whileDead = 1,
+	hideOnEscape = 1,
+	preferredIndex = 3,
+}
 
 local STAGES = {
 	{ key = "new", label = L["New"], color = { 0.30, 0.86, 0.82 } },
@@ -572,7 +642,9 @@ local function ReadyToHand(o)
 end
 
 local function StageOf(o)
-	if not Active(o) then
+	if ToConfirm(o) then
+		return "deliver" -- the customer still has to confirm it
+	elseif not Active(o) then
 		return "done"
 	elseif o.status == "o" then
 		return "new"
@@ -598,8 +670,17 @@ local function CardPlan(o)
 	local stage = StageOf(o)
 	local customer = P.IsCustomer(o)
 	local crafter = not customer and P.IsCrafter(o)
+	if ToConfirm(o) then
+		return { text = G.ACCENT .. L["Did you receive it?"] .. "|r",
+			button = L["Received"], action = function() P.ConfirmOrder(o, true) end,
+			button2 = L["Not received"], action2 = function() P.ConfirmOrder(o, false) end }
+	end
 	if stage == "done" then
 		local st = P.STATUS[o.status]
+		if o.status == "d" then
+			-- done by the crafter, not confirmed by the customer yet
+			return { text = st[2] .. st[1] .. "|r" .. G.GREY .. "  ·  " .. L["unconfirmed"] .. "|r" }
+		end
 		return { text = st[2] .. st[1] .. "|r" .. G.GREY .. "  ·  " .. G.Ago(o.u or o.t) .. "|r" }
 	end
 	if stage == "new" then
@@ -696,7 +777,10 @@ local function OrderMenu(owner, o)
 		elseif Active(o) and customer then
 			root:CreateButton(L["Cancel the order"], function() P.SetOrderStatus(o, "c") end)
 		end
-		if not Active(o) then
+		if ToConfirm(o) then
+			root:CreateButton(L["Received"], function() P.ConfirmOrder(o, true) end)
+			root:CreateButton(L["Not received"], function() P.ConfirmOrder(o, false) end)
+		elseif not Active(o) then
 			root:CreateButton(L["Remove from my list"], function() P.DeleteOrder(o) end)
 		end
 	end)
@@ -761,11 +845,28 @@ local function InitCard(b, e)
 	b.state:SetText(plan.text)
 	b.main:Hide()
 	b.plain:Hide()
+	-- one button across the card, or two side by side (received / not received)
+	b.main:ClearAllPoints()
+	b.plain:ClearAllPoints()
+	b.main:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 15, 11)
+	b.plain:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 11)
+	if plan.button2 then
+		b.main:SetPoint("BOTTOMRIGHT", b, "BOTTOM", -3, 11)
+		b.plain:SetPoint("BOTTOMLEFT", b, "BOTTOM", 3, 11)
+	else
+		b.main:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 11)
+		b.plain:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 15, 11)
+	end
 	if plan.button then
 		local btn = plan.plain and b.plain or b.main
 		btn:SetText(plan.button)
 		btn:SetScript("OnClick", plan.action)
 		btn:Show()
+	end
+	if plan.button2 then
+		b.plain:SetText(plan.button2)
+		b.plain:SetScript("OnClick", plan.action2)
+		b.plain:Show()
 	end
 	b:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then
@@ -814,10 +915,14 @@ local function RefreshOrders()
 	local byStage = { new = {}, doing = {}, deliver = {}, done = {} }
 	for _, o in pairs(P.Orders()) do
 		local mine = P.IsCustomer(o) or P.IsCrafter(o)
-		if (board.scope == "all" or mine) and not (o.ignored and Active(o)) then
+		if (board.scope == "all" or mine) and not (o.ignored and Active(o)) and not (o.cleared and not Active(o)) then
 			local list = byStage[StageOf(o)]
 			list[#list + 1] = o
 		end
+	end
+	board.finished = byStage.done
+	if board.clearBtn then
+		board.clearBtn:SetEnabled(#byStage.done > 0)
 	end
 	local open = 0
 	for _, col in ipairs(board.columns) do
@@ -872,6 +977,18 @@ function P.BuildOrdersPage(page)
 		col.count:SetPoint("TOPRIGHT", -12, -11)
 		col.list = W.List(col, CardHeight, InitCard, -30)
 		col.stage = stage
+		if stage.key == "done" then
+			local clear = W.Button(col, L["Clear"], 50, 18)
+			clear:SetPoint("RIGHT", col.count, "LEFT", -8, 0)
+			W.Tooltip(clear, L["Clear"], L["Clears the finished orders from your list. Only your list: the other members keep theirs."])
+			clear:SetScript("OnClick", function()
+				local n = #(board.finished or {})
+				if n > 0 then
+					StaticPopup_Show("GUILDECONOMY_CLEAR_FINISHED", n)
+				end
+			end)
+			board.clearBtn = clear
+		end
 		board.columns[i] = col
 	end
 	page:HookScript("OnSizeChanged", LayoutBoard)

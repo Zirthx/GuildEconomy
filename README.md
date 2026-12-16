@@ -25,7 +25,9 @@ Every guild member who wants to share data needs the addon. Each member should o
 
 **Orders**
 - Order a recipe from a crafter (quantity, note, and whether you provide the materials).
-- The crafter accepts, declines, crafts (opens the recipe ready to craft) and marks it as done.
+- The crafter accepts, declines, crafts (opens the recipe ready to craft) and marks it as done; the customer then confirms they received it (or says they didn't).
+- Crafter reputation: +1 rep for every order a customer confirms, shown in the "Crafted by" list of a recipe and when choosing the crafter of an order.
+- "Clear" button on the Finished column to tidy up your list.
 - Alerts with sound, plus an alert when the crafter or the customer comes online.
 - Auction house: list of materials you are missing for your orders, with a "Search" button.
 - Mail and trade: fills in the mail or the trade with the materials or the crafted items, and marks the order as delivered.
@@ -61,6 +63,10 @@ Options in *Esc > Options > AddOns > Guild Economy*.
 Data travels over the guild addon channel, only between players who use Guild Economy. It is sent little by little so it never floods the chat, and it pauses in combat.
 
 ## Changes
+
+**0.5.7**
+- Crafter reputation. When the crafter marks an order as done, the customer gets "Received" and "Not received" buttons on the card. "Received" closes the order and gives the crafter +1 rep; "Not received" sends it back to in progress. The rep is shown next to each crafter in the "Crafted by" list of a recipe and in the crafter list when placing an order. Each customer's confirmations travel only when they change (a short date goes with the usual hello), so it adds almost no traffic. Everyone needs this version to confirm orders.
+- Orders: a "Clear" button on the Finished column hides the finished orders from your list (only yours; they are not sent back to you by the others).
 
 **0.5.6**
 - Favorite recipes: a star on each recipe of the Crafting page (or right-click > "Add to favorites"), and a "Favorites" filter that shows only them, still grouped by category. They are kept for your whole account and are not sent to anyone.

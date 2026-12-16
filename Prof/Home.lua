@@ -355,6 +355,7 @@ local VERBS = {
 	d = L["%s finished %s"],
 	x = L["%s declined %s"],
 	c = L["%s cancelled %s"],
+	k = L["%s received %s"],
 }
 
 -- Last week's orders and bank movements, newest first: { text, t }
@@ -363,7 +364,7 @@ local function Feed()
 	for _, o in pairs(P.Orders()) do
 		local t = o.u or o.t or 0
 		if t >= since and VERBS[o.status] then
-			local who = (o.status == "o" or o.status == "c") and o.customer or o.crafter
+			local who = (o.status == "o" or o.status == "c" or o.status == "k") and o.customer or o.crafter
 			if who and who ~= "" then
 				out[#out + 1] = { text = format(VERBS[o.status], Short(who), P.OrderLabel(o)), t = t, icon = P.RecipeIcon(o.rid) }
 			end

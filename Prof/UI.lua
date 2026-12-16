@@ -697,7 +697,10 @@ local function InitRecipeRow(b, e)
 		-- offline crafters dimmed, as everywhere else
 		b.icon:SetDesaturated(not online)
 		b.icon:SetAlpha(online and 1 or W.OFFLINE_ALPHA)
-		b.text:SetText(P.Colored(e.key) .. (P.IsMine(e.key) and (G.GREY .. L["  (your character)|r"]) or ""))
+		-- rep: orders of theirs that customers confirmed (gold once they have some)
+		local rep = P.Rep(e.key)
+		b.text:SetText(P.Colored(e.key) .. (rep > 0 and "|cffffd100" or G.GREY) .. "  ·  " .. format(L["%d rep"], rep) .. "|r"
+			.. (P.IsMine(e.key) and (G.GREY .. L["  (your character)|r"]) or ""))
 		b.sub:SetText(online and (G.GREEN .. (online == e.key and L["online"] or (L["on "] .. online)) .. "|r") or (G.GREY .. L["offline|r"]))
 		local mine = P.IsMine(e.key)
 		-- the crafter the order goes to is marked; click another one to change it
@@ -1862,6 +1865,7 @@ UI.RefreshSoon = refreshSoon
 G.Listen("ProfDataChanged", refreshSoon)
 G.Listen("RosterChanged", refreshSoon)
 G.Listen("OrdersChanged", refreshSoon)
+G.Listen("RepChanged", refreshSoon)
 -- Item data arrives in bursts (a whole profession at once): at most one repaint every 0.2 s, and
 -- on the Crafting page only the rows on screen are repainted, without building the lists again
 local function RepaintCraftRows()
