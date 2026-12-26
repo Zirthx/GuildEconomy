@@ -264,7 +264,7 @@ function P.GuildCooldowns()
 		return out
 	end
 	for key, m in pairs(g.members) do
-		if m.cds then
+		if m.cds and P.InGuild(key) then
 			for id, at in pairs(m.cds) do
 				out[#out + 1] = { key = key, id = id, at = at }
 			end

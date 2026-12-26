@@ -55,7 +55,7 @@ local function EachProfession(fn)
 		return
 	end
 	for key, m in pairs(g.members) do
-		if m.profs then
+		if m.profs and P.InGuild(key) then
 			for skill, p in pairs(m.profs) do
 				fn(key, m, p, skill)
 			end
@@ -159,7 +159,7 @@ local function Recipes()
 		end
 	else
 		for key, m in pairs(g and g.members or {}) do
-			if not state.onlyOnline or P.OnlineChar(key) then
+			if P.InGuild(key) and (not state.onlyOnline or P.OnlineChar(key)) then
 				for skill, p in pairs(m.profs or {}) do
 					local wanted
 					if search then
@@ -1512,11 +1512,13 @@ local function UpdateRailStatus()
 	local g = P.Guild()
 	local withAddon, total = 0, 0
 	for key, m in pairs(g and g.members or {}) do
-		if next(m.profs or {}) then
-			total = total + 1
-		end
-		if m.addon and not P.IsMine(key) then
-			withAddon = withAddon + 1
+		if P.InGuild(key) then
+			if next(m.profs or {}) then
+				total = total + 1
+			end
+			if m.addon and not P.IsMine(key) then
+				withAddon = withAddon + 1
+			end
 		end
 	end
 	rail.status:SetText(G.ONLINE .. " " .. format(L["%d with Guild Economy"], withAddon))

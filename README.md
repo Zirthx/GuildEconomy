@@ -64,6 +64,10 @@ Data travels over the guild addon channel, only between players who use Guild Ec
 
 ## Changes
 
+**0.5.8**
+- Members who leave the guild are no longer shown: not as crafters, in recipe and crafter lists, counters, professions, cooldowns or orders (the guild bank keeps their history). Their data is still kept for 30 days in case they come back. An open order of yours to a crafter who left stays on your board so you can cancel it.
+- The guild roster only counts someone as gone when every row of the list could be read.
+
 **0.5.7**
 - Crafter reputation. When the crafter marks an order as done, the customer gets "Received" and "Not received" buttons on the card. "Received" closes the order and gives the crafter +1 rep; "Not received" sends it back to in progress. The rep is shown next to each crafter in the "Crafted by" list of a recipe and in the crafter list when placing an order. Each customer's confirmations travel only when they change (a short date goes with the usual hello), so it adds almost no traffic. Everyone needs this version to confirm orders.
 - Orders: a "Clear" button on the Finished column hides the finished orders from your list (only yours; they are not sent back to you by the others).

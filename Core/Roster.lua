@@ -130,8 +130,10 @@ local function Scan()
 	local changed = false
 	-- one reused table for every row: the roster is read every minute, and big guilds have hundreds
 	local row = scratch
+	local read = 0
 	for i = 1, count do
 		if RosterRow(i, row) then
+			read = read + 1
 			local key = row.key
 			local entry = roster[key]
 			if entry == nil then
@@ -154,8 +156,9 @@ local function Scan()
 			seen[key] = true
 		end
 	end
-	-- members who left the guild
-	for key, r in pairs(roster) do
+	-- members who left the guild: only when every row could be read (in combat the game may hide
+	-- names, and a member whose row was unreadable has not left)
+	for key, r in pairs(read == count and roster or {}) do
 		if not seen[key] then
 			if r.guid and byGuid[r.guid] == key then
 				byGuid[r.guid] = nil

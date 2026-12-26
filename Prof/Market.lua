@@ -25,7 +25,7 @@ function P.MaterialNeeds()
 	local out = {}
 	for _, o in pairs(P.Orders()) do
 		local mine = false
-		if P.OrderActive(o) and not o.ignored then
+		if P.OrderActive(o) and not o.ignored and P.OrderLive(o) then
 			if P.IsCustomer(o) and o.mats then
 				mine = true -- yo pongo los materiales
 			elseif o.status == "a" and not o.mats and o.crafter ~= "" and P.IsMine(o.crafter) then
@@ -51,7 +51,7 @@ end
 function P.Handoffs(partner)
 	local out = {}
 	for _, o in pairs(P.Orders()) do
-		if P.OrderActive(o) and not o.ignored then
+		if P.OrderActive(o) and not o.ignored and P.OrderLive(o) then
 			if P.IsCustomer(o) and o.mats and o.crafter ~= "" and not P.IsMine(o.crafter)
 				and (not partner or P.SamePlayer(partner, o.crafter)) then
 				local items = {}

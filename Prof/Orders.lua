@@ -336,7 +336,7 @@ end
 function P.OrdersForMeCount()
 	local n = 0
 	for _, o in pairs(P.Orders()) do
-		if not o.ignored and not P.IsCustomer(o) and P.IsCrafter(o) and Active(o) then
+		if not o.ignored and not P.IsCustomer(o) and P.IsCrafter(o) and Active(o) and P.OrderLive(o) then
 			n = n + 1
 		end
 	end
@@ -915,7 +915,7 @@ local function RefreshOrders()
 	local byStage = { new = {}, doing = {}, deliver = {}, done = {} }
 	for _, o in pairs(P.Orders()) do
 		local mine = P.IsCustomer(o) or P.IsCrafter(o)
-		if (board.scope == "all" or mine) and not (o.ignored and Active(o)) and not (o.cleared and not Active(o)) then
+		if (board.scope == "all" or mine) and not (o.ignored and Active(o)) and not (o.cleared and not Active(o)) and P.OrderLive(o) then
 			local list = byStage[StageOf(o)]
 			list[#list + 1] = o
 		end

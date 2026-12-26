@@ -119,6 +119,31 @@ function P.IsMine(key)
 	return g ~= nil and g.mine[key] == true
 end
 
+-- Still in the guild: listed in the guild roster (which lists offline members too). Members who
+-- left are kept for a while (Prune) but no longer shown or counted. Until the roster has been read,
+-- everyone counts.
+function P.InGuild(key)
+	if key == nil then
+		return false
+	end
+	if G.IsMe(key) or next(G.roster) == nil then
+		return true
+	end
+	return G.roster[key] ~= nil
+end
+
+-- An order with someone who left the guild is no longer shown, except to its customer while it is
+-- open (so they can cancel it)
+function P.OrderLive(o)
+	if not P.InGuild(o.customer) then
+		return false
+	end
+	if o.crafter ~= "" and not P.InGuild(o.crafter) then
+		return P.IsMine(o.customer) and (o.status == "o" or o.status == "a")
+	end
+	return true
+end
+
 local function ListEachOther(g, a, b)
 	local ma, mb = g.members[a], g.members[b]
 	return ma ~= nil and mb ~= nil and ma.alts ~= nil and mb.alts ~= nil
@@ -756,7 +781,9 @@ local function BuildIndex()
 		return index
 	end
 	for key, m in pairs(g.members) do
-		for _, p in pairs(m.profs or {}) do
+		-- members who left the guild don't count as crafters
+		local profs = P.InGuild(key) and m.profs or {}
+		for _, p in pairs(profs) do
 			for rid in pairs(p.recipes or {}) do
 				local list = index.byRecipe[rid]
 				if not list then
@@ -872,9 +899,9 @@ end
 
 local function KnownInGuild(g, skill)
 	local known, pending = {}, 0
-	for _, m in pairs(g.members) do
-		local p = m.profs and m.profs[skill]
-		if p == nil then
+	for key, m in pairs(g.members) do
+		local p = m.profs and P.InGuild(key) and m.profs[skill]
+		if not p then
 			-- not a crafter of this profession
 		elseif not HasRecipeList(m, p) then
 			pending = pending + 1
@@ -1106,7 +1133,8 @@ function P.ReadGuildTradeSkills()
 			if row.collapsed and ExpandGuildTradeSkillHeader then
 				ExpandGuildTradeSkillHeader(row.id)
 			end
-		elseif current and row.who then
+		-- the server's list may still name members who have left: only those in the roster
+		elseif current and row.who and P.InGuild(G.Key(row.who)) then
 			local m = P.Member(G.Key(row.who), true)
 			m.class = m.class or row.class
 			local p = m.profs[current.id] or { recipes = {}, ts = 0 }
@@ -1157,6 +1185,8 @@ G.Listen("RosterChanged", function()
 	if P.started then
 		Prune()
 	end
+	-- someone may have joined or left: the crafter lists are made again when needed
+	P.InvalidateIndex()
 	P.TryStart()
 end)
 

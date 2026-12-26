@@ -105,7 +105,7 @@ end
 local function Tasks()
 	local out = {}
 	for _, o in pairs(P.Orders()) do
-		if P.OrderActive(o) and not o.ignored then
+		if P.OrderActive(o) and not o.ignored and P.OrderLive(o) then
 			local customer = P.IsCustomer(o)
 			local crafter = not customer and P.IsCrafter(o)
 			local task
@@ -171,7 +171,7 @@ end
 function P.HomeTaskCount()
 	local n = 0
 	for _, o in pairs(P.Orders()) do
-		if P.OrderActive(o) and not o.ignored then
+		if P.OrderActive(o) and not o.ignored and P.OrderLive(o) then
 			local customer = P.IsCustomer(o)
 			local crafter = not customer and P.IsCrafter(o)
 			if (crafter and (o.status == "o" or o.status == "a")) or (customer and o.status == "a" and o.mats) then
@@ -290,7 +290,7 @@ local function GuildProfessions()
 	local g, bySkill, out = P.Guild(), {}, {}
 	local people, onlinePeople = 0, 0
 	for key, m in pairs(g and g.members or {}) do
-		if next(m.profs or {}) then
+		if next(m.profs or {}) and P.InGuild(key) then
 			people = people + 1
 			local char = P.OnlineChar(key)
 			if char then
@@ -522,7 +522,7 @@ local TILES = {
 local function TileValues()
 	local doing = 0
 	for _, o in pairs(P.Orders()) do
-		if o.status == "a" and not o.ignored and (P.IsCustomer(o) or P.IsCrafter(o)) then
+		if o.status == "a" and not o.ignored and P.OrderLive(o) and (P.IsCustomer(o) or P.IsCrafter(o)) then
 			doing = doing + 1
 		end
 	end
